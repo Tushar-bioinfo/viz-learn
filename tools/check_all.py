@@ -76,6 +76,19 @@ def board_ui():
     return whole and all(code == 0 for code, _ in got), lines
 
 
+def network():
+    """The slow-host test fetches real files. Without the internet it says so and does not fail the run."""
+    from urllib.request import Request, urlopen
+    page = (DECK / "examples/mageck-rra/deck.html").read_text(encoding="utf-8")
+    hosts = [m[0] for m in (re.search(r"https://cdnjs[^\"']+katex[^\"']*\.js", page), re.search(r"https://fonts\.googleapis\.com/css2[^\"']+", page)) if m]
+    try:
+        for url in hosts:
+            urlopen(Request(url.replace("&amp;", "&"), headers={"User-Agent": "Mozilla/5.0"}), timeout=10).close()
+    except OSError as e:   # URLError and time-outs too
+        return True, [f"network tests: not checked, no answer from the internet ({str(e)[:80]})"]
+    return test("check_network.py")
+
+
 def verify(f):
     r = last(sh(f.name, cwd=f.parent)[1])
     return "ALL OK" in r, [f"{f.parent.name} verify | {r}"]
@@ -95,13 +108,14 @@ def main():
         built.append((f"sketch {d}", example, f"sketch {d}", SKETCH / "scripts/sketch.py", y, y.with_suffix(".html"), f"sketch-{d}"))
     # one lane of small browser tests beside the lane of case runners, which fills the other JOBS - 1 browsers
     inks = lambda ln: not re.search(r"  FAIL|^palette:", ln)
-    small = [("check_board_ui.py", board_ui), ("check_rgb.py", test, "check_rgb.py"), ("check_palette.py", test, "check_palette.py", inks)]
+    small = [("check_board_ui.py", board_ui), ("check_rgb.py", test, "check_rgb.py"), ("check_palette.py", test, "check_palette.py", inks),
+             ("check_big_chart.py", test, "check_big_chart.py"), ("check_network.py", network)]
     cases = [(t, test, t, lambda ln: ln.endswith(" | ok"), max(1, JOBS - 1)) for t in ("check_class.py", "check_sketch.py")]
     light = [(t, test, t) for t in ("check_memory.py", "check_tidy.py", "check_docs.py")]
     light += [(f"verify {s.name}/{f.parent.name}", verify, f) for s in (DECK, CLASS, SKETCH) for f in sorted(s.glob("examples/*/verify_data.py"))]
     light += [("check_manifests.py", test, "check_manifests.py", lambda ln: False)]
     order = [j[0] for j in built] + ["check_board_ui.py", "check_rgb.py", "check_class.py", "check_memory.py", "check_tidy.py",
-                                     "check_docs.py", "check_sketch.py", "check_palette.py"] + [j[0] for j in light[3:]]
+                                     "check_docs.py", "check_sketch.py", "check_palette.py", "check_big_chart.py", "check_network.py"] + [j[0] for j in light[3:]]
     done, shown = {}, [0]
 
     def lane(jobs):
