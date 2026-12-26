@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Act like a learner on the built class examples, in a real browser, and test that the page answers.
 
-Usage: tools/check_board_ui.py [example ...]      Run it after the examples are built (tools/check-all.sh does both).
+Usage: tools/check_board_ui.py [--real-time] [example ...]      Run it after the examples are built (tools/check-all.sh does both).
+--real-time sleeps through every pause as a learner would, at half the speed: use it before a release, or when a result looks odd.
 
 Prints one line per test, then "board ui tests: X/Y ok"; exits 1 if any fails, 2 if no browser could start ("not checked").
 Next changes a figure and Back undoes it; a click on a line goes to its stop; a stop on a think step opens it; Show answer
@@ -1150,7 +1151,9 @@ def main(names):
     except ImportError:
         print("board ui tests: playwright is not installed: not checked")
         return 2
-    Page.wait_for_timeout = elapse
+    slow, names = "--real-time" in names, [n for n in names if n != "--real-time"]
+    if not slow:
+        Page.wait_for_timeout = elapse
     names = names or sorted(p.parent.name for p in EX.glob("*/lesson.yaml"))
     res, series = [], {}
     with sync_playwright() as p:
@@ -1160,7 +1163,8 @@ def main(names):
             print(f"board ui tests: {e}: not checked")
             return 2
         ctx = br.new_context(viewport={"width": 1440, "height": 900})
-        ctx.clock.install()
+        if not slow:
+            ctx.clock.install()
         for name in names:
             Y = yaml.safe_load((EX / name / "lesson.yaml").read_text())
             dj = EX / name / (Y.get("data_file") or "data.json")
