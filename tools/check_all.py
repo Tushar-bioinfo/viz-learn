@@ -18,7 +18,7 @@ took = {}
 
 
 def sh(*cmd, cwd=None, env=None, err=subprocess.STDOUT):
-    r = subprocess.run([sys.executable, *map(str, cmd)], cwd=cwd, env=env, stdout=subprocess.PIPE, stderr=err, text=True)
+    r = subprocess.run([sys.executable, *map(str, cmd)], cwd=cwd, env=env, stdout=subprocess.PIPE, stderr=err, text=True, encoding="utf-8", errors="replace")
     return r.returncode, r.stdout
 
 
@@ -38,7 +38,7 @@ def example(label, script, src, html, tag):
     """Build one example in place and check it in the browser."""
     b = last(sh(script, src)[1])
     code, log = sh(DECK / "scripts/check.py", html, "--out", ROOT / "out/check" / tag)
-    (ROOT / f"out/check-{tag}.log").write_text(log)
+    (ROOT / f"out/check-{tag}.log").write_text(log, encoding="utf-8")
     c = next((ln.split(" · ")[0] for ln in log.splitlines() if ln.startswith("check:")), "check did not run")
     return CLEAN in b and code == 0, [f"{label} | {b.rsplit('/', 1)[-1]} | {c} (exit {code})"]
 
@@ -46,7 +46,8 @@ def example(label, script, src, html, tag):
 def test(tool, drop=lambda ln: ln.endswith(" | ok"), jobs=None):
     """A test script: print its failures and its count."""
     code, out = sh(ROOT / "tools" / tool, env={**os.environ, "VIZOS_JOBS": str(jobs)} if jobs else None, err=None)
-    return code == 0, [ln for ln in out.splitlines() if not drop(ln)]
+    lines = [ln for ln in out.splitlines() if not drop(ln)]
+    return code == 0, lines or [f"{tool} | {'printed no result' if code == 0 else 'failed'} (exit {code})"]
 
 
 def board_ui():
@@ -61,12 +62,18 @@ def board_ui():
     parts = [[*halves[0], "--no-cases"], halves[1]] if halves[1] and JOBS > 1 else [[]]
     with ThreadPoolExecutor(len(parts)) as pool:
         got = list(pool.map(lambda names: sh(ROOT / "tools/check_board_ui.py", *names, err=None), parts))
-    lines, ok, n = [], 0, 0
-    for _, out in got:
+    lines, ok, n, whole = [], 0, 0, True
+    for code, out in got:
         m = re.search(r"^board ui tests: (\d+)/(\d+) ok$", out, re.M)
-        ok, n = ok + int(m[1]) if m else ok, n + int(m[2]) if m else n
-        lines += [ln for ln in out.splitlines() if not ln.endswith(" | ok") and not (m and ln == m[0])]
-    return all(code == 0 for code, _ in got), lines + [f"board ui tests: {ok}/{n} ok"]
+        lines += [ln for ln in out.splitlines() if not ln.endswith(" | ok") and not (m and ln == m[0]) and ln not in lines]
+        if m:
+            ok, n = ok + int(m[1]), n + int(m[2])
+        else:   # crashed, or no browser: its count is missing, so the total is no result
+            whole = False
+            lines.append(f"board ui tests: one half gave no count (exit {code})")
+    if n:
+        lines.append(f"board ui tests: {ok}/{n} ok" + ("" if whole else " (incomplete)"))
+    return whole and all(code == 0 for code, _ in got), lines
 
 
 def verify(f):
@@ -91,7 +98,7 @@ def main():
     small = [("check_board_ui.py", board_ui), ("check_rgb.py", test, "check_rgb.py"), ("check_palette.py", test, "check_palette.py", inks)]
     cases = [(t, test, t, lambda ln: ln.endswith(" | ok"), max(1, JOBS - 1)) for t in ("check_class.py", "check_sketch.py")]
     light = [(t, test, t) for t in ("check_memory.py", "check_tidy.py", "check_docs.py")]
-    light += [(f"verify {f.parent.name}", verify, f) for s in (DECK, CLASS, SKETCH) for f in sorted(s.glob("examples/*/verify_data.py"))]
+    light += [(f"verify {s.name}/{f.parent.name}", verify, f) for s in (DECK, CLASS, SKETCH) for f in sorted(s.glob("examples/*/verify_data.py"))]
     light += [("check_manifests.py", test, "check_manifests.py", lambda ln: False)]
     order = [j[0] for j in built] + ["check_board_ui.py", "check_rgb.py", "check_class.py", "check_memory.py", "check_tidy.py",
                                      "check_docs.py", "check_sketch.py", "check_palette.py"] + [j[0] for j in light[3:]]
@@ -109,8 +116,9 @@ def main():
             print("\n".join(done[order[shown[0]]][1]), flush=True)
             shown[0] += 1
 
-    for lanes in ([[j] for j in built], [small, cases, light] if JOBS > 1 else [small + cases + light]):
-        with ThreadPoolExecutor(JOBS) as pool:
+    # the light lane opens no browser, so it does not count against JOBS
+    for lanes, wide in (([[j] for j in built], JOBS), ([small, cases, light] if JOBS > 1 else [small + cases + light], 3)):
+        with ThreadPoolExecutor(wide) as pool:
             for f in [pool.submit(lane, x) for x in lanes]:
                 f.result()
                 show()

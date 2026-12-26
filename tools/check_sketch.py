@@ -157,7 +157,7 @@ def tests():
 def main(names):
     OUT.mkdir(parents=True, exist_ok=True)
     paths = sorted(CASES.glob("*.yaml")) if not names else [CASES / f"{n.removesuffix('.yaml')}.yaml" for n in names]
-    with ThreadPoolExecutor(int(os.environ.get("VIZOS_JOBS") or 4)) as pool:
+    with ThreadPoolExecutor(max(1, int(os.environ.get("VIZOS_JOBS") or 4))) as pool:
         results = list(pool.map(run, paths))
     bad = [(n, r) for n, r in results if r != "ok"]
     for n, r in bad:
