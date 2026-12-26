@@ -2,7 +2,7 @@
 """The full regression run behind tools/check-all.sh: the same checks as before, with the independent ones side by side.
 
 First every example is built and checked in the browser, then the tests that read those built examples run. At most JOBS
-browsers are open at once ($VIZOS_JOBS, default 4), which is what the class cases alone always used. Lines are printed in a
+browsers are open at once ($VIZOS_JOBS, default 4), plus one for the second half of the learner test. Lines are printed in a
 fixed order, whatever finished first; the last lines give each stage's seconds, slowest first.
 """
 import os, re, subprocess, sys, time
@@ -49,6 +49,26 @@ def test(tool, drop=lambda ln: ln.endswith(" | ok"), jobs=None):
     return code == 0, [ln for ln in out.splitlines() if not drop(ln)]
 
 
+def board_ui():
+    """The learner test in two halves, each with its own browser; the second also runs the class cases. The lessons of one
+    series stay together, because their colours are compared with each other. It mostly waits on the page, so the second browser costs little."""
+    groups, halves = {}, ([], [])
+    for f in sorted(CLASS.glob("examples/*/lesson.yaml")):
+        m = re.search(r"^series:\s*(\S+)", f.read_text(encoding="utf-8"), re.M)
+        groups.setdefault(m[1] if m else f, []).append(f.parent.name)
+    for g in sorted(groups.values(), key=len, reverse=True):   # a series stays whole; the shorter half takes the next one
+        min(halves, key=len).extend(g)
+    parts = [[*halves[0], "--no-cases"], halves[1]] if halves[1] and JOBS > 1 else [[]]
+    with ThreadPoolExecutor(len(parts)) as pool:
+        got = list(pool.map(lambda names: sh(ROOT / "tools/check_board_ui.py", *names, err=None), parts))
+    lines, ok, n = [], 0, 0
+    for _, out in got:
+        m = re.search(r"^board ui tests: (\d+)/(\d+) ok$", out, re.M)
+        ok, n = ok + int(m[1]) if m else ok, n + int(m[2]) if m else n
+        lines += [ln for ln in out.splitlines() if not ln.endswith(" | ok") and not (m and ln == m[0])]
+    return all(code == 0 for code, _ in got), lines + [f"board ui tests: {ok}/{n} ok"]
+
+
 def verify(f):
     r = last(sh(f.name, cwd=f.parent)[1])
     return "ALL OK" in r, [f"{f.parent.name} verify | {r}"]
@@ -68,7 +88,7 @@ def main():
         built.append((f"sketch {d}", example, f"sketch {d}", SKETCH / "scripts/sketch.py", y, y.with_suffix(".html"), f"sketch-{d}"))
     # one lane of small browser tests beside the lane of case runners, which fills the other JOBS - 1 browsers
     inks = lambda ln: not re.search(r"  FAIL|^palette:", ln)
-    small = [("check_board_ui.py", test, "check_board_ui.py"), ("check_rgb.py", test, "check_rgb.py"), ("check_palette.py", test, "check_palette.py", inks)]
+    small = [("check_board_ui.py", board_ui), ("check_rgb.py", test, "check_rgb.py"), ("check_palette.py", test, "check_palette.py", inks)]
     cases = [(t, test, t, lambda ln: ln.endswith(" | ok"), max(1, JOBS - 1)) for t in ("check_class.py", "check_sketch.py")]
     light = [(t, test, t) for t in ("check_memory.py", "check_tidy.py", "check_docs.py")]
     light += [(f"verify {f.parent.name}", verify, f) for s in (DECK, CLASS, SKETCH) for f in sorted(s.glob("examples/*/verify_data.py"))]
