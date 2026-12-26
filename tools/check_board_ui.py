@@ -1156,6 +1156,8 @@ def series_colours(books):
 
 
 def main(names):
+    cases = "--no-cases" not in names   # the class cases at the end, which belong to no lesson
+    names = [n for n in names if n != "--no-cases"]
     try:
         from playwright.sync_api import Page, sync_playwright
     except ImportError:
@@ -1191,30 +1193,31 @@ def main(names):
                 # by the symbol as written, the first listed wins as in the page: two lessons may use one key for different symbols
                 series.setdefault(series_of(name), {})[name] = page.evaluate("() => { const S = VizOS.slides[0].ctx.symbols || {}, out = {}; Object.keys(S).forEach(q => { const t = S[q].tex || q; if (S[q].color && !(t in out)) out[t] = S[q].color; }); return out; }")
             page.close()
-        try:
-            ok, why = no_says_page(ctx)
-        except Exception as e:
-            ok, why = False, str(e).splitlines()[0][:160]
-        res.append(ok)
-        print(f"board ui no-says case: no pause button without says | {'ok' if ok else 'FAIL: ' + str(why)}")
-        try:
-            ok, why = slider_card(ctx)
-        except Exception as e:
-            ok, why = False, str(e).splitlines()[0][:160]
-        res.append(ok)
-        print(f"board ui pop-slider case: a card's value follows the slider | {'ok' if ok else 'FAIL: ' + str(why)}")
-        for label, fn in (("pop-slider case: the card stays on the same term in a teacher line", say_refind), ("board-gallery: a card stays inside the window", clamp_card),
-                          ("product cases: lines follow the slider in their own format", prod_live), ("product cases: pairs, arrows and answer share one colour rule", prod_colours),
-                          ("ctl-good case: bare readouts, one grid, a label opens its card, the card blurs", ctl_case),
-                          ("chart-marks-good case: no tags, legend, mark card follows the slider and wins over the glass data pop-up", chart_case),
-                          ("chart-marks-ui case: entry hides before its step, no hit on unnamed marks, pair, symbol colour, legend and mark light, dot wins", chart_fixes),
-                          ("card-term case: head, value, says, then the field term at the foot", term_card)):
+        if cases:
             try:
-                ok, why = fn(ctx)
+                ok, why = no_says_page(ctx)
             except Exception as e:
                 ok, why = False, str(e).splitlines()[0][:160]
             res.append(ok)
-            print(f"board ui {label} | {'ok' if ok else 'FAIL: ' + str(why)}")
+            print(f"board ui no-says case: no pause button without says | {'ok' if ok else 'FAIL: ' + str(why)}")
+            try:
+                ok, why = slider_card(ctx)
+            except Exception as e:
+                ok, why = False, str(e).splitlines()[0][:160]
+            res.append(ok)
+            print(f"board ui pop-slider case: a card's value follows the slider | {'ok' if ok else 'FAIL: ' + str(why)}")
+            for label, fn in (("pop-slider case: the card stays on the same term in a teacher line", say_refind), ("board-gallery: a card stays inside the window", clamp_card),
+                              ("product cases: lines follow the slider in their own format", prod_live), ("product cases: pairs, arrows and answer share one colour rule", prod_colours),
+                              ("ctl-good case: bare readouts, one grid, a label opens its card, the card blurs", ctl_case),
+                              ("chart-marks-good case: no tags, legend, mark card follows the slider and wins over the glass data pop-up", chart_case),
+                              ("chart-marks-ui case: entry hides before its step, no hit on unnamed marks, pair, symbol colour, legend and mark light, dot wins", chart_fixes),
+                              ("card-term case: head, value, says, then the field term at the foot", term_card)):
+                try:
+                    ok, why = fn(ctx)
+                except Exception as e:
+                    ok, why = False, str(e).splitlines()[0][:160]
+                res.append(ok)
+                print(f"board ui {label} | {'ok' if ok else 'FAIL: ' + str(why)}")
         br.close()
     for s, books in sorted(series.items()):
         ok, why = series_colours(books)

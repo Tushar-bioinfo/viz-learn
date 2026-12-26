@@ -36,7 +36,7 @@ The agent never writes HTML, CSS or SVG, so the look cannot drift and output sta
 ## Adding something
 - **A new slide type or visual:** renderer in `kit/slides.js` (or `chart.js`/`ops.js`), allowed fields and lint in `build.py`, reference in `spec.md`, one example slide in `examples/gallery/deck.yaml`, then `tools/check-all.sh`.
 - **A new rule for the deck-building agent:** a lint check in `build.py` if it can be checked; otherwise one line in the skill file that owns that step (see the table above). Never both in two skill files.
-- **A new example:** `examples/<slug>/` with `deck.yaml`, `make_data.py` → `data.json`, and `verify_data.py` ending in `ALL OK`. Add the slug to `tools/check-all.sh` and the Files table in `SKILL.md`.
+- **A new example:** `examples/<slug>/` with `deck.yaml`, `make_data.py` → `data.json`, and `verify_data.py` ending in `ALL OK`. Add the slug to `tools/check_all.py` and the Files table in `SKILL.md`.
 
 ## The class skill
 `skills/class/` makes board lessons with the deck's kit; it adds a slide type, not a second renderer.

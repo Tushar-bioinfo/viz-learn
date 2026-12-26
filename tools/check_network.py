@@ -103,10 +103,11 @@ def main():
             for name, fn in (("hosts silent", silent), ("hosts refuse", refused), ("KaTeX late", late), ("fonts late", fonts_late)):
                 ctx = br.new_context(viewport={"width": 1440, "height": 900})
                 try:
-                    pg, why = fn(ctx, page)
-                    pg.unroute_all(behavior="ignoreErrors")
+                    _, why = fn(ctx, page)
                 except Exception as e:
-                    why = str(e).splitlines()[0][:160]
+                    why = (str(e).splitlines() or [type(e).__name__])[0][:160]
+                for pg in ctx.pages:   # requests that are still held would keep the page from closing
+                    pg.unroute_all(behavior="ignoreErrors")
                 res.append(not why)
                 print(f"network {page}: {name} | {'ok' if not why else 'FAIL: ' + why}", flush=True)
                 ctx.close()
