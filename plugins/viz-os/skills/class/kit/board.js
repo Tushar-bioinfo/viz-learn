@@ -1837,7 +1837,7 @@
     // a data dot wins inside its own radius: there the marks' hit areas let the pointer through to the chart's data pop-up
     const dotsWin = sv => { if (!sv || sv._dots) return; sv._dots = true;
       sv.addEventListener('pointermove', e => { const on = [...sv.querySelectorAll('g.mk:not(.mkm):not(.off) circle')].some(c => { const b = c.getBoundingClientRect();
-          return Math.hypot(e.clientX - (b.left + b.right) / 2, e.clientY - (b.top + b.bottom) / 2) <= b.width / 2 + 1; });
+          return Math.hypot(e.clientX - (b.left + b.right) / 2, e.clientY - (b.top + b.bottom) / 2) <= b.width / 2 + 1; }) || [...sv.querySelectorAll('g.mk:not(.mkm):not(.off) image.cloud')].some(img => img.near(e.clientX, e.clientY));
         sv.classList.toggle('ondot', on); }, true);
       sv.addEventListener('pointerleave', () => sv.classList.remove('ondot')); };
     const markHooks = spec => { const no = chartNo++, S = ctx.symbols || {}, xs = spec.x || {}, ys = spec.y || {};
