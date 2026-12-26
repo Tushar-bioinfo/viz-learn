@@ -93,7 +93,6 @@ def check(html, out):
 
 
 def start(script):
-    os.environ["VIZOS_CHECK_WORKERS"] = "1"   # the cases already run side by side
     W["build"] = load(script)
 
 
