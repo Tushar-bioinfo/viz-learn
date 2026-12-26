@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Act like a learner on the built class examples, in a real browser, and test that the page answers.
 
-Usage: tools/check_board_ui.py [example ...]      Run it after the examples are built (tools/check-all.sh does both).
+Usage: tools/check_board_ui.py [--real-time] [example ...]      Run it after the examples are built (tools/check-all.sh does both).
+--real-time sleeps through every pause as a learner would, at half the speed: use it before a release, or when a result looks odd.
 
 Prints one line per test, then "board ui tests: X/Y ok"; exits 1 if any fails, 2 if no browser could start ("not checked").
 Next changes a figure and Back undoes it; a click on a line goes to its stop; a stop on a think step opens it; Show answer
@@ -38,6 +39,22 @@ STAGES = "VizOS.slides.flatMap(sl => (sl.r.stages || []).map(S => S.i))"
 SHAPES = """() => VizOS.slides.flatMap(sl => { const specs = (sl.s.steps || []).flatMap(st => [].concat((st && st.add) || [])).filter(it => it && it.chart), cs = [...sl.r.node.querySelectorAll('.fg .bvis.chart .chart')];
   return cs.map((c, i) => { const r = c.getBoundingClientRect(), k = specs[i] || {}, own = k.ratio ?? (k.chart || {}).ratio; return [r.width / r.height, own ?? null]; }); })"""
 IMAGES = """() => [...document.querySelectorAll('.bvis img')].map(m => { const r = m.getBoundingClientRect(); return (r.width / r.height) / (m.naturalWidth / m.naturalHeight); })"""
+
+
+# The tests give the page time to finish a move: timers, tweens, a pop-up's fade. That time is let pass at once: the page's clock runs
+# on by at least `ms` (Playwright's clock: timers, frames, dates) and its CSS animations with it. What only the browser can do, such as scroll events,
+# a smooth scroll and observers, still happens in real frames, so those are waited for on both sides.
+FRAME = """async () => { const frame = () => new Promise(r => { const o = new IntersectionObserver(() => { clearTimeout(t); o.disconnect(); r(); }), t = setTimeout(() => { o.disconnect(); r(); }, 2000); o.observe(document.documentElement); });
+  let y, n = 0; do { if (n++ > 200) throw new Error('the page never stops scrolling'); y = scrollY; await frame(); await frame(); } while (scrollY !== y); }"""
+PASS = "ms => document.getAnimations().forEach(a => { try { if (a.playState === 'running') a.currentTime = Math.min(a.currentTime + ms, a.effect.getComputedTiming().endTime); } catch (e) { /* its element went */ } })"
+
+
+def elapse(page, ms):
+    page.evaluate(FRAME)
+    page.clock.run_for(ms)
+    page.evaluate(PASS, ms)
+    page.evaluate(FRAME)
+    page.clock.run_for(20)   # the frame a scroll or a resize asked for
 
 
 def open_page(ctx, name):
@@ -703,12 +720,23 @@ def split_drag(page):
     x, y = g["x"], g["y"]; page.mouse.move(x, y); page.mouse.down()
     l0, f0 = page.evaluate("[window._lay, window._fr]")
     for k in range(1, 21):
-        page.mouse.move(x - 8 * k, y)
-    page.wait_for_timeout(120); l1, f1 = page.evaluate("[window._lay, window._fr]")
+        page.mouse.move(x - 60 - 5 * k, y)   # the first is a jump off the handle, as in a fast drag: only a captured pointer still reaches it
+    l1, f1 = page.evaluate("[window._lay, window._fr]")   # before any time is let pass, which would add frames of its own
+    # the browser itself hands on about one real move a frame, so send 20 in one go: none may lay the page out before the next frame, then one does
+    page.wait_for_timeout(120); dragged = page.evaluate(SPLIT_GEO)["x"]   # where the real moves alone brought it
+    at, burst = page.evaluate("""x => { const e = document.querySelector('.fsplit[data-t]'), a = window._lay;
+      for (let k = 0; k < 20; k++) e.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, clientX: x + (19 - k) / 10 })); return [a, window._lay - a]; }""", x - 160)
+    page.wait_for_timeout(120); l2 = page.evaluate("window._lay")
     page.mouse.up(); g2 = geo()
     lays, frs = l1 - l0, f1 - f0
-    if not 0 < lays <= frs + 1:
+    if abs(dragged - (x - 160)) > 6:
+        bad.append(f"the real drag left the handle at {dragged:.0f} for the pointer at {x - 160:.0f}")
+    if l2 - at != 1:
+        bad.append(f"{l2 - at} layouts for 20 moves in one go, not 1")
+    if lays > frs + 1:
         bad.append(f"{lays} layouts in {frs} frames")
+    if burst:
+        bad.append(f"{burst} layouts for 20 moves inside one frame")
     if abs(g2["x"] - (x - 160)) > 6 or g2["sideL"] >= g["sideL"] or g2["sticky"] != "sticky" or not g2["kept"]:
         bad.append(f"after the drag: handle at {g2['x']:.0f} for the pointer at {x - 160:.0f}, text from {g2['sideL']:.0f} (was {g['sideL']:.0f}), {g2['sticky']}, kept {g2['kept']}")
     page.reload(); page.wait_for_function("window.VizOS && VizOS.ready === true", timeout=20000)
@@ -1129,10 +1157,13 @@ def series_colours(books):
 
 def main(names):
     try:
-        from playwright.sync_api import sync_playwright
+        from playwright.sync_api import Page, sync_playwright
     except ImportError:
         print("board ui tests: playwright is not installed: not checked")
         return 2
+    slow, names = "--real-time" in names, [n for n in names if n != "--real-time"]
+    if not slow:
+        Page.wait_for_timeout = elapse
     names = names or sorted(p.parent.name for p in EX.glob("*/lesson.yaml"))
     res, series = [], {}
     with sync_playwright() as p:
@@ -1142,6 +1173,8 @@ def main(names):
             print(f"board ui tests: {e}: not checked")
             return 2
         ctx = br.new_context(viewport={"width": 1440, "height": 900})
+        if not slow:
+            ctx.clock.install()
         for name in names:
             Y = yaml.safe_load((EX / name / "lesson.yaml").read_text())
             dj = EX / name / (Y.get("data_file") or "data.json")
