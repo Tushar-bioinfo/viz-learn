@@ -41,10 +41,10 @@ IMAGES = """() => [...document.querySelectorAll('.bvis img')].map(m => { const r
 
 
 # The tests give the page time to finish a move: timers, tweens, a pop-up's fade. That time is let pass at once: the page's clock runs
-# on by `ms` (Playwright's clock: timers, frames, dates) and its CSS animations with it. What only the browser can do, such as scroll events,
+# on by at least `ms` (Playwright's clock: timers, frames, dates) and its CSS animations with it. What only the browser can do, such as scroll events,
 # a smooth scroll and observers, still happens in real frames, so those are waited for on both sides.
 FRAME = """async () => { const frame = () => new Promise(r => { const o = new IntersectionObserver(() => { o.disconnect(); r(); }); o.observe(document.documentElement); });
-  let y; do { y = scrollY; await frame(); await frame(); } while (scrollY !== y); }"""
+  let y, n = 0; do { if (n++ > 200) throw new Error('the page never stops scrolling'); y = scrollY; await frame(); await frame(); } while (scrollY !== y); }"""
 PASS = "ms => document.getAnimations().forEach(a => { try { if (a.playState === 'running') a.currentTime = Math.min(a.currentTime + ms, a.effect.getComputedTiming().endTime); } catch (e) { /* its element went */ } })"
 
 
@@ -720,10 +720,11 @@ def split_drag(page):
     l0, f0 = page.evaluate("[window._lay, window._fr]")
     for k in range(1, 21):
         page.mouse.move(x - 8 * k, y)
-    page.wait_for_timeout(120); l1, f1 = page.evaluate("[window._lay, window._fr]")
+    l1, f1 = page.evaluate("[window._lay, window._fr]")   # before any time is let pass, which would add frames of its own
+    page.wait_for_timeout(120); l2 = page.evaluate("window._lay")
     page.mouse.up(); g2 = geo()
     lays, frs = l1 - l0, f1 - f0
-    if not 0 < lays <= frs + 1:
+    if l2 == l0 or lays > frs + 1:
         bad.append(f"{lays} layouts in {frs} frames")
     if abs(g2["x"] - (x - 160)) > 6 or g2["sideL"] >= g["sideL"] or g2["sticky"] != "sticky" or not g2["kept"]:
         bad.append(f"after the drag: handle at {g2['x']:.0f} for the pointer at {x - 160:.0f}, text from {g2['sideL']:.0f} (was {g['sideL']:.0f}), {g2['sticky']}, kept {g2['kept']}")
