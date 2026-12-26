@@ -25,36 +25,42 @@
       .replace(/\\([A-Za-z]+)/g, (_, w) => GREEKU[w] ?? w).replace(/\\[,;!: ]/g, ' ').replace(/[{}]/g, '').replace(/\s+/g, ' ');
     return s.trim();
   };
-  L.renderTex = function (el, tex, display) {
-    if (window.katex && texIn()) {
+  const renderTex = L.renderTex = function (el, tex, display) {
+    if (L.texIn()) {
       try { window.katex.render(tex, el, { displayMode: !!display, throwOnError: false, strict: 'ignore', trust: TRUST, output: 'html' }); el.classList.remove('tex-fallback'); el._late = null; return true; }
       catch (e) { L.err('formula', `${e.message} in "${tex}"`); }
-    }
-    el.textContent = L.texPlain(tex); el.classList.add('tex-fallback'); el._late = () => L.renderTex(el, tex, display); return false;
+      el._late = null;   // KaTeX is in and refused it: a later file will not help
+    } else el._late = () => renderTex(el, tex, display);
+    el.textContent = L.texPlain(tex); el.classList.add('tex-fallback'); return false;
   };
 
   // ---------- the network: KaTeX and the web fonts come from it, the lesson does not, so the lesson never waits long for them ----------
   // build.py's tags block nothing and report to VIZOS_NET. The page draws once all have landed or failed, or at NET_WAIT ms after it
   // opened, whichever is first: long enough that a normal connection draws once, with its formulas. What lands later is taken in
-  // where the reader is. The check waits for all of them, however long, since it measures formulas
-  const NET = window.VIZOS_NET || { want: [], got: {} }, NET_WAIT = 600, CHECK = new URLSearchParams(location.search).has('check');
+  // where the reader is. The check waits for all of them, since it measures formulas, but not for ever: a host that never answers is reported
+  const NET = window.VIZOS_NET || { want: [], got: {} }, NET_WAIT = 600, CHECK_WAIT = 10000, CHECK = new URLSearchParams(location.search).has('check');
   const settled = () => NET.want.every(k => k in NET.got);
   const texIn = () => !NET.want.includes('texcss') || NET.got.texcss === true;   // formulas without their stylesheet are unreadable
-  L.netWait = (more = () => null) => new Promise(done => {
-    const all = () => { if (settled()) { NET.on = null; Promise.race([Promise.resolve(more()), new Promise(r => setTimeout(r, 2500))]).then(done, done); } };
-    NET.on = all; all();
-    if (!CHECK) setTimeout(done, Math.max(0, NET_WAIT - performance.now())); });
+  L.texIn = () => !!window.katex && texIn();
+  L.netWait = (more = () => null) => new Promise(done => {   // more: fonts the page asks for itself; asked at once (some are in the file), and again once the font list is in
+    const all = () => { if (settled()) { NET.on = null; Promise.resolve(more()).then(done, done); } };
+    NET.on = all; if (!settled()) Promise.resolve(more()).catch(() => 0); all();
+    setTimeout(done, Math.max(0, (CHECK ? CHECK_WAIT : NET_WAIT) - performance.now())); });
   // after the first drawing: a formula shown as plain text turns into the real one, then `redraw` measures the page again
   L.netLate = redraw => {
-    const take = () => { const wait = window.katex && texIn() ? [...document.querySelectorAll('.tex-fallback')].filter(e => e._late) : [];
+    const take = () => { const wait = L.texIn() ? [...document.querySelectorAll('.tex-fallback')].filter(e => e._late) : [];
       if (wait.length) L.keepPlace(() => { wait.forEach(e => e._late()); redraw(); }); };
     if (CHECK && NET.got.texcss === false) L.err('formula', 'the KaTeX stylesheet did not load: formulas show as plain text');
+    if (CHECK && !settled()) L.err('network', `no answer in ${CHECK_WAIT / 1000} s for ${NET.want.filter(k => !(k in NET.got)).join(', ')}: this check did not see the page as it will look`);
     NET.on = take; take(); };
   // redraw without moving the reader: what they were reading stays at the same height in the window
   L.keepPlace = fn => {
     if (!(scrollY > 0)) return fn();
     const line = innerHeight * .45, was = [], root = document.documentElement;
-    for (let e = document.elementFromPoint(innerWidth / 2, line); e && e !== document.body && e !== root; e = e.parentElement) was.push([e, e.getBoundingClientRect().top]);
+    // a pinned figure stays put whatever moves around it, so it says nothing about the place: look beside it
+    const held = e => { for (; e && e !== root; e = e.parentElement) if (/sticky|fixed/.test(getComputedStyle(e).position)) return true; return false; };
+    const at = [.5, .25, .75, .1, .9].map(x => document.elementFromPoint(innerWidth * x, line)).filter(Boolean), from = at.find(e => !held(e)) || at[0];
+    for (let e = from; e && e !== document.body && e !== root; e = e.parentElement) was.push([e, e.getBoundingClientRect().top]);
     root.style.overflowAnchor = 'none';   // the browser's own correction would add to this one
     fn();
     const hit = was.find(([e]) => e.isConnected && e.getClientRects().length);

@@ -193,7 +193,7 @@
   const keyOf = el => el.dataset && el.dataset.vk ? `vk:${el.dataset.vk}` : termOf(el) ? [...el.classList].find(k => /^(lt|mt)-/.test(k)) : `mk:${el.textContent}`;
   const sameAs = key => [...document.querySelectorAll('.vt')].filter(x => keyOf(x) === key);
   let where = null, sig = '', at = '', ticker = 0, focused = false, ring = null;
-  const sigOf = d => JSON.stringify([d.tex, d.name, d.value, d.shape, d.c, d.term, L.plain(String(d.says || ''), d.scope || {})]);
+  const sigOf = d => JSON.stringify([L.texIn(), d.tex, d.name, d.value, d.shape, d.c, d.term, L.plain(String(d.says || ''), d.scope || {})]);
   const tick = () => { if (!cur) { clearInterval(ticker); ticker = 0; return; }
     const was = pinned, wasF = focused;
     if (!cur.isConnected) { const el = where && sameAs(where.key)[where.i]; if (!el) { popHide(); return; }
