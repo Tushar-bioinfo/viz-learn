@@ -43,9 +43,9 @@ def example(label, script, src, html, tag):
     return CLEAN in b and code == 0, [f"{label} | {b.rsplit('/', 1)[-1]} | {c} (exit {code})"]
 
 
-def test(tool, drop=lambda ln: ln.endswith(" | ok"), jobs=None):
+def test(tool, drop=lambda ln: ln.endswith(" | ok"), jobs=None, err=None):
     """A test script: print its failures and its count."""
-    code, out = sh(ROOT / "tools" / tool, env={**os.environ, "VIZOS_JOBS": str(jobs)} if jobs else None, err=None)
+    code, out = sh(ROOT / "tools" / tool, env={**os.environ, "VIZOS_JOBS": str(jobs)} if jobs else None, err=err)
     lines = [ln for ln in out.splitlines() if not drop(ln)]
     return code == 0, lines or [f"{tool} | {'printed no result' if code == 0 else 'failed'} (exit {code})"]
 
@@ -86,7 +86,8 @@ def network():
             urlopen(Request(url.replace("&amp;", "&"), headers={"User-Agent": "Mozilla/5.0"}), timeout=10).close()
     except OSError as e:   # URLError and time-outs too
         return True, [f"network tests: not checked, no answer from the internet ({str(e)[:80]})"]
-    return test("check_network.py")
+    # Playwright prints a page of tracebacks for each host that this test leaves hanging on purpose; run it alone to see them
+    return test("check_network.py", err=subprocess.DEVNULL)
 
 
 def verify(f):
