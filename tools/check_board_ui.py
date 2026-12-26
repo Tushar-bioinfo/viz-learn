@@ -724,12 +724,12 @@ def split_drag(page):
     l1, f1 = page.evaluate("[window._lay, window._fr]")   # before any time is let pass, which would add frames of its own
     # the browser itself hands on about one real move a frame, so send 20 in one go: none may lay the page out before the next frame, then one does
     page.wait_for_timeout(120)
-    burst = page.evaluate("""x => { const e = document.querySelector('.fsplit[data-t]'), a = window._lay;
-      for (let k = 0; k < 20; k++) e.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, clientX: x + k / 10 })); return window._lay - a; }""", x - 160)
+    at, burst = page.evaluate("""x => { const e = document.querySelector('.fsplit[data-t]'), a = window._lay;
+      for (let k = 0; k < 20; k++) e.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, clientX: x + k / 10 })); return [a, window._lay - a]; }""", x - 160)
     page.wait_for_timeout(120); l2 = page.evaluate("window._lay")
     page.mouse.up(); g2 = geo()
     lays, frs = l1 - l0, f1 - f0
-    if l2 == l0 or lays > frs + 1:
+    if l2 == at or lays > frs + 1:
         bad.append(f"{lays} layouts in {frs} frames")
     if burst:
         bad.append(f"{burst} layouts for 20 moves inside one frame")
