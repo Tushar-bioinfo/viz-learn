@@ -898,7 +898,7 @@ table.t td.cur.now { color: var(--on) !important; }
     log1p: vec(Math.log1p), floor: vec(Math.floor), ceil: vec(Math.ceil), sign: vec(Math.sign),
     round: vec((x, d = 0) => Math.round(x * 10 ** d) / 10 ** d), pow: vec(Math.pow),
     sum: agg(a => a.reduce((s, x) => s + x, 0)), mean: agg(mean), var: agg(variance), sd: agg(a => Math.sqrt(variance(a))),
-    min: agg(a => Math.min(...a)), max: agg(a => Math.max(...a)), median: agg(a => quant(a, .5)), geomean: agg(a => Math.exp(mean(a.map(Math.log)))), count: agg(a => a.length), len: a => Array.isArray(a) ? a.length : 1,
+    min: agg(a => a.reduce((m, v) => Math.min(m, v), Infinity)), max: agg(a => a.reduce((m, v) => Math.max(m, v), -Infinity)), median: agg(a => quant(a, .5)), geomean: agg(a => Math.exp(mean(a.map(Math.log)))), count: agg(a => a.length), len: a => Array.isArray(a) ? a.length : 1,
     quantile: (a, p) => quant(flat([a]), p), cumsum: a => { let s = 0; return a.map(x => s += x); }, sort: a => [...a].sort((x, y) => x - y),
     rank: a => { const s = a.map((v, i) => [v, i]).sort((x, y) => x[0] - y[0]), r = []; s.forEach(([, i], k) => r[i] = k + 1); return r; },
     at: (a, i) => a[i], first: a => a[0], last: a => a[a.length - 1],
@@ -1149,9 +1149,36 @@ table.t td.cur.now { color: var(--on) !important; }
       return counts.map((c, i) => { const w = edges[i + 1] - edges[i]; return { x0: edges[i], x1: edges[i + 1], y: s.density ? c / tot / w : c, n: c }; });   // density: per unit of x, so it sits on a pmf or pdf
     }
     const X = L.val(s.x, scope, where), Y = s.y == null ? 0 : L.val(s.y, scope, where);
-    if (Array.isArray(X)) return X.map((x, i) => [x, Array.isArray(Y) ? Y[i] : Y]).filter(p => p[1] != null && !Number.isNaN(p[1]));
+    if (Array.isArray(X)) {
+      const was = s.was; if (was && was.X === X && was.Y === Y) return was.pts;   // a slider that moved something else: the same list, not a copy
+      const pts = X.map((x, i) => [x, Array.isArray(Y) ? Y[i] : Y]).filter(p => p[1] != null && !Number.isNaN(p[1]));
+      if (pts.length > HUGE) s.was = { X, Y, pts };
+      return pts; }
     if (Array.isArray(Y)) return Y.map((y, i) => [i, y]);
     return [];
+  }
+
+  // Math.min(...list) fails on a long list (each item becomes an argument)
+  const low = a => { let m = Infinity; for (const v of a) { if (!(v >= m)) m = v; if (m !== m) return NaN; } return m; };
+  const high = a => { let m = -Infinity; for (const v of a) { if (!(v <= m)) m = v; if (m !== m) return NaN; } return m; };
+  // more dots than this (a whole genome) are painted once into a picture; below it each dot is its own circle, as always
+  const HUGE = 2000;
+  // counts the dots inside a box, up to 32, looking only at the cells the box touches
+  function cells(pts, size = 24) {
+    const at = new Map(), id = (i, j) => i * 100003 + j;
+    for (const p of pts) { const q = id(Math.floor(p[0] / size), Math.floor(p[1] / size)), a = at.get(q); if (a) a.push(p); else at.set(q, [p]); }
+    return (b, n) => { for (let i = Math.floor(b[0] / size); i <= Math.floor(b[2] / size) && n < 32; i++) for (let j = Math.floor(b[1] / size); j <= Math.floor(b[3] / size) && n < 32; j++)
+      for (const p of at.get(id(i, j)) || []) if (p[0] > b[0] && p[0] < b[2] && p[1] > b[1] && p[1] < b[3] && ++n === 32) break;
+      return Math.min(n, 32); };
+  }
+  // the same dots as the circles: a disc in the colour with a ring over its edge, the two sharing one opacity
+  function cloud(pts, box, r, c, ring, sw, alpha) {
+    const k = Math.min(3, Math.max(2, (window.devicePixelRatio || 1) * (L.scale || 1))), cv = document.createElement('canvas'), [x0, y0, x1, y1] = box, T = 2 * Math.PI;
+    cv.width = Math.ceil((x1 - x0) * k); cv.height = Math.ceil((y1 - y0) * k);
+    const q = cv.getContext('2d'); q.scale(k, k); q.translate(-x0, -y0); q.globalAlpha = alpha;
+    for (const [x, y] of pts) { q.fillStyle = c; q.beginPath(); q.arc(x, y, r - sw / 2, 0, T); q.fill();
+      q.fillStyle = ring; q.beginPath(); q.arc(x, y, r + sw / 2, 0, T); q.arc(x, y, r - sw / 2, 0, T, true); q.fill(); }
+    return cv.toDataURL();
   }
 
   L.chart = function (host, spec, scopeOf, opts = {}) {
@@ -1197,8 +1224,8 @@ table.t td.cur.now { color: var(--on) !important; }
       const raw = series.map(s => ({ s, d: s.fn || s.values != null ? null : seriesData(s, scope) }));
       if (!cats && (Number.isNaN(xdom[0]) || Number.isNaN(xdom[1]))) {
         const allx = []; raw.forEach(r => r.d && r.d.forEach(p => allx.push(p[0])));
-        series.forEach(s => { if (s.values != null) { const v = L.val(s.values, scope); if (Array.isArray(v)) allx.push(...v); } });
-        if (allx.length) { let a = Math.min(...allx), b = Math.max(...allx); const pad = (b - a || 1) * .06; if (Number.isNaN(xdom[0])) xdom[0] = xs.log ? a / 1.3 : a - pad; if (Number.isNaN(xdom[1])) xdom[1] = xs.log ? b * 1.3 : b + pad; }
+        series.forEach(s => { if (s.values != null) { const v = L.val(s.values, scope); if (Array.isArray(v)) v.forEach(x => allx.push(x)); } });
+        if (allx.length) { let a = low(allx), b = high(allx); const pad = (b - a || 1) * .06; if (Number.isNaN(xdom[0])) xdom[0] = xs.log ? a / 1.3 : a - pad; if (Number.isNaN(xdom[1])) xdom[1] = xs.log ? b * 1.3 : b + pad; }
         else { if (Number.isNaN(xdom[0])) xdom[0] = 0; if (Number.isNaN(xdom[1])) xdom[1] = 1; }
       }
       const data = series.map((s, i) => raw[i].d || seriesData(s, scope, xs, xdom));
@@ -1207,7 +1234,7 @@ table.t td.cur.now { color: var(--on) !important; }
         const ally = []; data.forEach((d, i) => d.forEach(p => ally.push(Array.isArray(p) ? p[1] : p.y)));
         marks.forEach(m => { if (m.kind === 'point' || m.kind === 'label') { const at = m.at || [m.x, m.y]; const v = L.val(at[1], scope); if (Number.isFinite(v)) ally.push(v); } if (m.kind === 'hline') { const v = L.val(m.y, scope); if (Number.isFinite(v)) ally.push(v); } });
         const fin = ally.filter(Number.isFinite);
-        const lo = fin.length ? Math.min(...fin) : 0, hi = fin.length ? Math.max(...fin) : 1;
+        const lo = fin.length ? low(fin) : 0, hi = fin.length ? high(fin) : 1;
         const zero = !ys.log && (ys.zero ?? true);
         if (Number.isNaN(ydom[0])) ydom[0] = ys.log ? lo / 1.4 : zero ? Math.min(0, lo) : lo - (hi - lo) * .08;
         if (Number.isNaN(ydom[1])) ydom[1] = ys.log ? hi * 1.6 : hi + (hi - ydom[0]) * (ys.head ?? .16);
@@ -1251,6 +1278,7 @@ table.t td.cur.now { color: var(--on) !important; }
 
       const obstacles = []; // boxes labels must avoid: [x0,y0,x1,y1]
       const segs = [];      // drawn polylines (for the audit and label placement)
+      const clouds = [];    // the same for a painted cloud, sorted into cells
       const dense = [];     // dots too many to avoid one by one: labels avoid the cloud as a whole
       const layerS = el('g', {}, svg), layerM = el('g', {}, svg), layerL = el('g', {}, svg);
       const markG = (step, parent) => { const gg = el('g', { class: 'mk', 'data-mstep': step || 0 }, parent); return gg; };
@@ -1326,7 +1354,7 @@ table.t td.cur.now { color: var(--on) !important; }
           if (endLabels.includes(s) && clipped.length) { const p = clipped[clipped.length - 1]; labels.push({ text: s.label || s.name, ax: p[0] + 6, ay: p[1], pref: ['r'], step: s.step, c, end: true, plain: true }); }
         } else if (kind === 'bars' || kind === 'lollipop') {
           const xsArr = d.map(p => p[0]);
-          let band = cats ? pw / cats.length : xsArr.length > 1 ? Math.min(...xsArr.slice(1).map((x, i) => Math.abs(sx(x) - sx(xsArr[i])))) : pw / 8;
+          let band = cats ? pw / cats.length : xsArr.length > 1 ? low(xsArr.slice(1).map((x, i) => Math.abs(sx(x) - sx(xsArr[i])))) : pw / 8;
           const bw = Math.max(2, Math.min(band * (s.bw ?? .64), 64));
           d.forEach(p => { const cx = cats ? sx(p[0] + .5) : sx(p[0]), y0 = sy(Math.max(ydom[0], ys.log ? ydom[0] : 0)), y1 = clampY(sy(p[1]));
             if (kind === 'lollipop') { el('line', { x1: cx, x2: cx, y1: y0, y2: y1, stroke: c, 'stroke-width': 3, opacity: .9 }, gg); el('circle', { cx, cy: y1, r: Math.min(7, Math.max(4, bw / 3)), fill: c, stroke: L.colors.plate, 'stroke-width': 2 }, gg); }
@@ -1341,6 +1369,16 @@ table.t td.cur.now { color: var(--on) !important; }
             obstacles.push([x0, y1, x1, y0]); });
         } else if (kind === 'dots') {
           const many = d.length > 300, r = s.r || (many ? 4.5 : 8);
+          if (d.length > HUGE) {   // painted again only when the dots, the axes, the size or the colour changed
+            const key = [m.l, m.t, pw, ph, xa, xb, ya, yb, r, c, s.opacity, L.colors.plate, L.scale, window.devicePixelRatio].join();
+            if (!s.cloud || s.cloud.key !== key || s.cloud.d !== d) {
+              const pts = d.map(p => [sx(p[0]), sy(p[1])]).filter(([x, y]) => !(x < m.l - 2 || x > m.l + pw + 2 || y < m.t - 2 || y > m.t + ph + 2)), e = 3 + r;
+              const box = [m.l - e, m.t - e, m.l + pw + e, m.t + ph + e];
+              s.cloud = { key, d, box, grid: cells(pts), url: cloud(pts, box, r, c, L.colors.plate, 1.2, s.opacity ?? .75) }; }
+            const [x0, y0, x1, y1] = s.cloud.box;
+            el('image', { href: s.cloud.url, x: x0, y: y0, width: x1 - x0, height: y1 - y0, preserveAspectRatio: 'none', class: 'cloud' }, gg);
+            clouds.push(s.cloud.grid);
+            return; }
           d.forEach(p => { const x = sx(p[0]), y = sy(p[1]); if (x < m.l - 2 || x > m.l + pw + 2 || y < m.t - 2 || y > m.t + ph + 2) return;
             el('circle', { cx: x, cy: y, r, fill: c, stroke: L.colors.plate, 'stroke-width': many ? 1.2 : 2.5, opacity: s.opacity ?? (many ? .75 : 1) }, gg); if (!many) obstacles.push([x - r, y - r, x + r, y + r]); else dense.push([x, y]); });
         }
@@ -1377,7 +1415,10 @@ table.t td.cur.now { color: var(--on) !important; }
             if (placed.some(p => over2(p, box))) score += 60;
             if (obstacles.some(o => over2(o, box))) score += 14;
             if (hitSeg(box)) score += 10;
-            if (dense.length) { let n = 0; for (const p of dense) if (p[0] > box[0] && p[0] < box[2] && p[1] > box[1] && p[1] < box[3]) n++; score += Math.min(16, n * .5); }
+            if (dense.length || clouds.length) { let n = 0;   // 32 dots under it cost the most a label can pay: no need to count on
+              for (const p of dense) if (p[0] > box[0] && p[0] < box[2] && p[1] > box[1] && p[1] < box[3] && ++n === 32) break;
+              for (const G of clouds) n = G(box, n);
+              score += Math.min(16, n * .5); }
             if (lb.lead && k !== 'c' && cuts([ax, ay], leadEnd(ax, ay, box), lb.own)) score += 8;
             if (score < bestScore) { bestScore = score; best = { box, k, ax, ay }; }
             if (score < 1) break;
@@ -1395,7 +1436,7 @@ table.t td.cur.now { color: var(--on) !important; }
       });
       C.segs = segs; C.placed = placed; C.W = W; C.H = H; C.plot = [m.l, m.t, m.l + pw, m.t + ph];
       // data table
-      table.innerHTML = dataTable(series, data, cats, xs, ys);
+      if (!C.tabled || data.some((d, i) => d !== C.tabled[i]) || !data.some(d => d.length > HUGE)) { table.innerHTML = dataTable(series, data, cats, xs, ys); C.tabled = data; }
       C.setStep(C.k);
       bindTip(scope);
       return true;

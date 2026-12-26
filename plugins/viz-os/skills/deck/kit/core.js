@@ -201,7 +201,7 @@
     log1p: vec(Math.log1p), floor: vec(Math.floor), ceil: vec(Math.ceil), sign: vec(Math.sign),
     round: vec((x, d = 0) => Math.round(x * 10 ** d) / 10 ** d), pow: vec(Math.pow),
     sum: agg(a => a.reduce((s, x) => s + x, 0)), mean: agg(mean), var: agg(variance), sd: agg(a => Math.sqrt(variance(a))),
-    min: agg(a => Math.min(...a)), max: agg(a => Math.max(...a)), median: agg(a => quant(a, .5)), geomean: agg(a => Math.exp(mean(a.map(Math.log)))), count: agg(a => a.length), len: a => Array.isArray(a) ? a.length : 1,
+    min: agg(a => a.reduce((m, v) => Math.min(m, v), Infinity)), max: agg(a => a.reduce((m, v) => Math.max(m, v), -Infinity)), median: agg(a => quant(a, .5)), geomean: agg(a => Math.exp(mean(a.map(Math.log)))), count: agg(a => a.length), len: a => Array.isArray(a) ? a.length : 1,
     quantile: (a, p) => quant(flat([a]), p), cumsum: a => { let s = 0; return a.map(x => s += x); }, sort: a => [...a].sort((x, y) => x - y),
     rank: a => { const s = a.map((v, i) => [v, i]).sort((x, y) => x[0] - y[0]), r = []; s.forEach(([, i], k) => r[i] = k + 1); return r; },
     at: (a, i) => a[i], first: a => a[0], last: a => a[a.length - 1],
