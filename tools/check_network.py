@@ -28,7 +28,7 @@ RAW = re.compile(r"\\|htmlClass|mkern|begin\{|dfrac")
 PLAIN = [(r"{\dfrac{a}{b}}^{2}", "(a/b)²"), (r"{e^{n}}^{2}", "(eⁿ)²"), (r"\frac{1}{n(n-1)}", "1/(n(n-1))"), (r"{n(n-1)}^{2}", "(n(n-1))²"), (r"\frac{1}{n}\sum_{i} x_{i}", "1/n Σᵢ xᵢ"),
          (r"\max_i\frac{a}{b}", "maxᵢ a/b"), (r"\text{mean}\frac{a}{b}", "mean a/b"), (r"\log_{10}\frac{a}{b}", "log₁₀(a/b)"), (r"\dfrac{a}{b}\,\dfrac{c}{d}", "a/b · c/d"), (r"2\frac{1}{3}", "2 · 1/3"),
          (r"\dfrac{x_{1}-\mu}{\dfrac{s}{\sqrt{n}}}", "(x₁-μ)/(s/√(n))"), (r"\left[\begin{array}{rr}\frac{1}{2} & 3 \\ -4 & 5 \end{array}\right]", "[1/2  3; -4  5]"),
-         (r"2^{\text{intercept}}\mu^{\text{slope}}", "2^intercept μ^slope"), (r"e^{x^2}", "e^(x²)"), (r"\sqrt[3", "³√()")]
+         (r"2^{\text{intercept}}\mu^{\text{slope}}", "2^intercept μ^slope"), (r"e^{x^2}", "e^(x²)"), (r"2{\frac{1}{n-1}}x", "2 · 1/(n-1) · x"), (r"\sqrt[3", "³√()")]
 SCENE = """() => { const s = VizOS.slides[VizOS.i]; if (!s) return 'no scenes'; const n = s.r.node, b = n.getBoundingClientRect(), c = getComputedStyle(n);
   return b.width > 100 && b.height > 100 && c.visibility !== 'hidden' && +c.opacity > 0 && n.innerText.trim().length > 10 ? '' : `the scene does not show (${Math.round(b.width)} x ${Math.round(b.height)}, ${n.innerText.trim().length} letters)`; }"""
 MOVE = """() => { const V = VizOS; const i = V.slides.findIndex(s => (s.s.controls || []).length); V.go(Math.max(i, 1), -1);
