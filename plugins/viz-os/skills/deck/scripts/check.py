@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Check a built viz-os deck in a real browser, on a desktop screen (1440 × 900).
 
-Usage: check.py deck.html [--out DIR] [--slides 3,5-7] [--vendor DIR] [--all-steps] [--workers N]
+Usage: check.py deck.html [--out DIR] [--slides 3,5-7] [--vendor DIR] [--all-steps]
 
 For every slide and every build step it reports text that overlaps, leaves the slide, hides under the
 navigation, renders too small, or overflows its box; content shrunk below 80%; formula and expression errors;
@@ -14,11 +14,9 @@ shrunk differently.
 Contact sheet: <out>/desktop.png. Every visible line that holds a digit, per slide (all steps
 shown, answers open): <out>/numbers.txt, to check the deck's numbers against an independent recompute.
 Exit 0 = clean, 1 = warnings, 2 = could not run (say "not checked").
-The slides are shared out over a few browsers at once (--workers, or $VIZOS_CHECK_WORKERS; by default up to 4 for a page of
-6 slides or more, fewer on a small machine or while other checks run); 1 checks them one after another. The findings are the same either way.
 --vendor DIR serves cdnjs and Google Fonts files from DIR (offline machines): DIR/katex/katex.min.js etc.
 """
-import argparse, base64, io, json, os, re, subprocess, sys, tempfile
+import argparse, base64, io, json, os, re, sys
 from pathlib import Path
 
 VIEW = (1440, 900)   # a laptop screen; the kit's portrait (phone) layout is not checked
@@ -92,15 +90,17 @@ QUICK_FRAMES = """(() => { const raf = window.requestAnimationFrame.bind(window)
   window.__still = () => { left = %d; };
   window.__frame = () => new Promise(r => { const t = setTimeout(r, 250); raf(() => { clearTimeout(t); r(); }); }); })()""" % (RUN, RUN)
 # Wait for the page itself, not for a fixed time: FRAMES frames in a row in which no layout is queued, the fonts and the slide's
-# pictures are in, no animation runs and the slide has not moved. A frame that never comes (a hidden window) counts after 250 ms.
+# pictures are in, no animation runs and the slide has not moved. A frame later than 250 ms (a busy machine) starts the count again; in a hidden window it counts.
+# Before the wait ends the browser draws one real frame, so what a scroll or a resize sets off has run too.
 FRAMES = 3
 STILL = """async ([frames, moving]) => {
-  const frame = () => new Promise(r => { const t = setTimeout(r, 250); requestAnimationFrame(() => { clearTimeout(t); r(); }); });
+  const frame = () => new Promise(r => { let id; const t = setTimeout(() => { cancelAnimationFrame(id); r(document.hidden); }, 250); id = requestAnimationFrame(() => { clearTimeout(t); r(true); }); });
   window.__still && window.__still();
-  const t0 = performance.now(); let good = 0, was = '';
-  while (good < frames) {
+  const t0 = performance.now(); let good = 0, was = '', drawn = !window.__frame;
+  while (good < frames || !drawn) {
     if (performance.now() - t0 > 6000) return false;
-    await frame();
+    if (good >= frames) { await window.__frame(); drawn = true; good = 1; }   // the browser's own frame: scroll events and observers run there, and may ask for more
+    if (!await frame()) { good = 0; continue; }
     const V = window.VizOS, n = V && V.slides[V.i] && V.slides[V.i].r.node, r = n && n.getBoundingClientRect(), at = r ? [r.x, r.y, r.width, r.height, V.slides[V.i].zoom].join() : '';
     const ok = V && V.busy === 0 && (!document.fonts || document.fonts.status === 'loaded') && (!n || [...n.querySelectorAll('img')].every(m => m.complete))
       && (moving || at === was && !document.getAnimations().some(a => a.playState === 'running' && a.effect && a.effect.getComputedTiming().endTime !== Infinity));
@@ -197,7 +197,6 @@ CARD_BARE = "/*card-bare*/ .vpop.on, .vpop.on * { color: transparent !important;
 
 
 CARD_HIDE = "css => { const st = document.createElement('style'); st.textContent = css; document.head.appendChild(st); }"
-REAL_FRAME = "window.__frame ? window.__frame() : new Promise(r => requestAnimationFrame(r))"
 
 
 def grab(cdp, clip):
@@ -226,7 +225,6 @@ def card_contrast(page, i, need=4.5, cap=CARD_MAX, shot=None):
         if not page.evaluate(CARD_OPEN, [i, j]):
             continue
         settle(page)
-        page.evaluate(REAL_FRAME)   # a scroll reaches the page with the browser's next frame, and may move the card
         pr = page.evaluate(CARD_PARTS)
         if not pr or not pr["parts"]:
             continue
@@ -298,15 +296,13 @@ FRAME_AIR = """([top, band]) => { const n = VizOS.slides[VizOS.i].r.node, out = 
 PAGE_MAX = 1_000_000
 
 
-def check_slides(br, deck, out, args, mine=None):
-    """Check the slides in `mine` (all of them when None) in one browser. Returns what it found as plain data:
-    head (the page's own problems), slides {i: {report, nums, shot, cards...}}, live, errors and console."""
-    head, found, live_report = [], {}, []
+def check_deck(br, deck, out, args, report):
     W, H = VIEW
     ctx = br.new_context(viewport={"width": W, "height": H}, device_scale_factor=1)
     if args.vendor:
         ctx.route(re.compile(r"https://cdnjs\.cloudflare\.com/.*"), vendor_route(args.vendor))
     page = ctx.new_page()
+    page.emulate_media(reduced_motion="reduce")   # the kits' scripted moves jump to their end, as the CSS ones do under ?check
     page.add_init_script(QUICK_FRAMES)   # this page only: the viewer's pass below keeps real frames
     console = []
     page.on("console", lambda m: console.append(m.text) if m.type == "error" else None)
@@ -315,23 +311,14 @@ def check_slides(br, deck, out, args, mine=None):
     try:
         page.wait_for_function("window.VizOS && VizOS.ready === true", timeout=20000)
     except Exception:
-        head.append((0, "deck did not start: " + " | ".join(console[:3])))
-        ctx.close()
-        return {"started": False, "head": head}
+        report.append((0, "deck did not start: " + " | ".join(console[:3])))
+        return []
     settle(page)
-    booted = len(console)
     if not page.evaluate("!!window.katex") and page.evaluate("document.querySelectorAll('.tex-fallback').length"):
-        head.append((0, "KaTeX did not load: formulas show as plain text (offline? use --vendor or --katex-dir)"))
+        report.append((0, "KaTeX did not load: formulas show as plain text (offline? use --vendor or --katex-dir)"))
     info = page.evaluate("VizOS.info()")
-    boot_errors, zooms = len(page.evaluate("VizOS.errors")), {}
+    shots, zooms, nums, cards, cards_found = [], {}, [], [0], [0]
     for i in parse_slides(args.slides, info["n"]):
-        if mine is not None and i not in mine:   # another browser's slide. On a page, still leave it as a visit does (every step shown),
-            if info.get("page"):                 # so the slides below sit at the same place, to the fraction of a pixel
-                page.evaluate(f"VizOS.go({i},-1)")
-                settle(page)
-            continue
-        report = []
-        got = found[i] = {"report": report, "cards": 0, "terms": 0, "worst": None}
         s = info["slides"][i]
         lo = 1 if s["steps"] > 0 else 0
         steps = range(lo, s["steps"] + 1) if args.all_steps or True else [s["steps"]]
@@ -362,7 +349,7 @@ def check_slides(br, deck, out, args, mine=None):
             page.evaluate("VizOS.reveal()")
         settle(page)
         zooms[i] = page.evaluate(ZOOM)
-        got["nums"] = f"slide {i + 1}: " + " | ".join(page.evaluate(NUMBERS, i))
+        nums.append(f"slide {i + 1}: " + " | ".join(page.evaluate(NUMBERS, i)))
         f = out / f"desktop-{i + 1:02d}.png"
         if info.get("page"):   # a sheet can be taller than the screen: open the window to fit it, so all its text is seen and measured
             page.set_viewport_size({"width": W, "height": max(H, page.evaluate("VizOS.sheetHeight()"))})
@@ -384,14 +371,18 @@ def check_slides(br, deck, out, args, mine=None):
             report.append((0, "contrast not checked (pip install pillow)"))
         for ratio, need, text in sorted(bad or [])[:3]:
             report.append((i + 1, f'low contrast {ratio:.1f}:1 (needs {need:g}) on "{text}"'))
+        shots.append((f, f"{i + 1}"))
         if page.evaluate(CARD_TERMS, i):   # a board's pop-up cards (decks and sketch pages have none)
             done, cbad, cw = card_contrast(page, i)
-            found_now = page.evaluate(CARD_TERMS, i)
-            got.update(cards=done, terms=found_now, worst=cw)
+            found = page.evaluate(CARD_TERMS, i)
+            cards[0] += done
+            cards_found[0] += found
+            if cw and (len(cards) < 2 or cw[0] < cards[1][0]):
+                cards[1:] = [cw]
             for ratio, name, text, why in sorted(cbad, key=lambda b: b[0])[:3]:
                 report.append((i + 1, f'pop-up card "{name}": {why} on "{text}"' if why else f'pop-up card "{name}": low contrast {ratio:.1f}:1 (needs 4.5) on "{text}" over the lightest pixel behind it'))
-            if done < min(found_now, CARD_MAX):
-                report.append((i + 1, f"pop-up cards: {min(found_now, CARD_MAX) - done} of the slide's terms opened no card to measure"))
+            if done < min(found, CARD_MAX):
+                report.append((i + 1, f"pop-up cards: {found - done if found <= CARD_MAX else min(found, CARD_MAX) - done} of the slide's terms opened no card to measure"))
     # a viewer has animations on: each slide must fit the same way it did here
     live = ctx.new_page()
     live.goto(deck.as_uri())
@@ -404,119 +395,29 @@ def check_slides(br, deck, out, args, mine=None):
             settle(live, moving=True)
             zl = live.evaluate(ZOOM)
             if abs(zl - z) > .02:
-                live_report.append((i + 1, f"with animations on, the slide fits at {zl:.0%}, not {z:.0%}: its fit depends on timing (kit bug)"))
+                report.append((i + 1, f"with animations on, the slide fits at {zl:.0%}, not {z:.0%}: its fit depends on timing (kit bug)"))
     except Exception as e:
-        live_report.append((0, f"could not re-fit with animations on: {str(e).splitlines()[0]}"))
+        report.append((0, f"could not re-fit with animations on: {str(e).splitlines()[0]}"))
     live.close()
     errs = page.evaluate("VizOS.errors")
-    ctx.close()
-    return {"started": True, "head": head, "slides": found, "live": live_report, "page": bool(info.get("page")),
-            "errors": [errs[:boot_errors], errs[boot_errors:]], "console": [console[:booted], console[booted:]]}
-
-
-# ---------- sharing the slides out ----------
-EXTRA, MIN_SLIDES = 3, 6   # browsers beyond each check's own, for the whole machine; a shorter page is as fast with one
-
-
-def extra_slots(asked, slides):
-    """How many browsers to add to the first, with the open files that hold their places (closing one frees it, and so does a crash).
-    An asked number is taken as it is. Otherwise all checks on the machine share EXTRA places, so ten checks at once do not start forty browsers."""
-    if asked:
-        return min(asked, slides) - 1, []
-    if slides < MIN_SLIDES:
-        return 0, []
-    try:
-        import fcntl
-        gb = os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES") / 2 ** 30
-    except (ImportError, AttributeError, ValueError, OSError):   # Windows: no lock to share by
-        return 0, []
-    held = []
-    for k in range(min(EXTRA, (os.cpu_count() or 2) // 2 - 1, int(gb // 3) - 1)):   # 2 cores and 3 GB for each browser
-        try:
-            f = open(Path(tempfile.gettempdir()) / f"vizos-check-{os.getuid()}-{k}.slot", "w")
-        except OSError:
-            continue
-        try:
-            fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            held.append(f)
-        except OSError:
-            f.close()
-    return len(held), held
-
-
-def shares(deck, args):
-    """The slides each browser checks, balanced by how much each slide holds, and the places held for the extra browsers.
-    One share, of everything, when the page cannot be read."""
-    m = re.search(r'<script[^>]*id="vizos-deck"[^>]*>(.*?)</script>', deck.read_text(encoding="utf-8"), re.S)
-    try:
-        slides = json.loads(m.group(1))["slides"]
-    except (AttributeError, KeyError, TypeError, ValueError):
-        return [None], []
-    want = parse_slides(args.slides, len(slides))
-    extra, held = extra_slots(args.workers, len(want))
-    if extra < 1:
-        return [None], held
-    out = [[0, []] for _ in range(extra + 1)]
-    for i in sorted(want, key=lambda i: (-len(json.dumps(slides[i])), i)):
-        s = min(out, key=lambda s: s[0])
-        s[0] += len(json.dumps(slides[i])) + 400   # every slide costs something, however little it says
-        s[1].append(i)
-    return [sorted(s[1]) for s in out], held
-
-
-def check_deck(br, deck, out, args, report):
-    (mine, *others), held = shares(deck, args)
-    kids = []
-    with tempfile.TemporaryDirectory() as tmp:
-        try:
-            for k, sh in enumerate(others):
-                f = Path(tmp) / f"{k}.json"
-                cmd = [sys.executable, str(Path(__file__).resolve()), str(deck), "--out", str(out), "--part", ",".join(map(str, sh)), "--part-to", str(f)]
-                cmd += (["--slides", args.slides] if args.slides else []) + (["--vendor", args.vendor] if args.vendor else [])
-                kids.append((sh, f, subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)))
-            parts = [check_slides(br, deck, out, args, mine)]
-            if not parts[0]["started"]:
-                report += parts[0]["head"]
-                return
-            for sh, f, kid in kids:
-                kid.wait()
-                r = json.loads(f.read_text()) if kid.returncode == 0 and f.exists() else {"started": False}
-                if r["started"]:
-                    r["slides"] = {int(i): v for i, v in r["slides"].items()}
-                else:   # that browser died: check its slides here
-                    r = check_slides(br, deck, out, args, sh)
-                if not r["started"]:
-                    report += r["head"]
-                    return
-                parts.append(r)
-        finally:
-            for _, _, kid in kids:
-                if kid.poll() is None:
-                    kid.kill()
-            for f in held:
-                f.close()
-    slides = dict(sorted((i, v) for r in parts for i, v in r["slides"].items()))
-    report += parts[0]["head"] + [tuple(x) for v in slides.values() for x in v["report"]]
-    report += sorted((tuple(x) for r in parts for x in r["live"]), key=lambda x: x[0])
-    # what the page said while it loaded, every browser heard: count it once
-    for e in parts[0]["errors"][0] + [e for r in parts for e in r["errors"][1]]:
+    for e in errs:
         report.append((0, "error: " + e))
-    for c in (parts[0]["console"][0] + [c for r in parts for c in r["console"][1]])[:5]:
+    for c in console[:5]:
         if "favicon" not in c and "net::ERR" not in c:
             report.append((0, "console: " + c[:160]))
-    cards, worst = sum(v["cards"] for v in slides.values()), [v["worst"] for v in slides.values() if v["worst"]]
-    if cards:
-        w = min(worst, key=lambda w: w[0]) if worst else None
-        print(f"cards: {cards} of {sum(v['terms'] for v in slides.values())} pop-up cards measured (at most {CARD_MAX} a slide), every text line against the lightest pixel behind it"
+    if cards[0]:
+        w = cards[1] if len(cards) > 1 else None
+        print(f"cards: {cards[0]} of {cards_found[0]} pop-up cards measured (at most {CARD_MAX} a slide), every text line against the lightest pixel behind it"
               + (f"; lowest {w[0]:.2f}:1 on \"{w[2]}\" (card \"{w[1]}\")" if w else ""))
-    if slides:
-        (out / "numbers.txt").write_text("\n".join(v["nums"] for v in slides.values()) + "\n")
-        page = br.new_page(viewport={"width": VIEW[0], "height": VIEW[1]}, device_scale_factor=1)
-        sheet(page, [(out / f"desktop-{i + 1:02d}.png", f"{i + 1}") for i in slides], out / "desktop.png", 3, 480, 270, tall=parts[0]["page"])
-        page.close()
+    if nums:
+        (out / "numbers.txt").write_text("\n".join(nums) + "\n")
+    if shots:
+        sheet(page, shots, out / "desktop.png", 3, 480, 270, tall=bool(info.get("page")))
     size = deck.stat().st_size
-    if parts[0]["page"] and size > PAGE_MAX and "<img" not in deck.read_text(encoding="utf-8"):
+    if info.get("page") and size > PAGE_MAX and "<img" not in deck.read_text(encoding="utf-8"):
         report.append((0, f"the page is {size / 1e6:.2f} MB (≤ {PAGE_MAX / 1e6:g} MB with no picture)"))
+    ctx.close()
+    return shots
 
 
 def main():
@@ -526,9 +427,6 @@ def main():
     ap.add_argument("--slides", help="e.g. 3,5-7 (1-based)")
     ap.add_argument("--vendor", default=os.environ.get("VIZOS_VENDOR"))
     ap.add_argument("--all-steps", action="store_true", help="also screenshot every step (slower)")
-    ap.add_argument("--workers", type=int, default=int(os.environ.get("VIZOS_CHECK_WORKERS") or 0), help="browsers to run at once (default: up to 4)")
-    ap.add_argument("--part", help=argparse.SUPPRESS)      # one browser's share of the slides (0-based), and where to write what it found
-    ap.add_argument("--part-to", help=argparse.SUPPRESS)
     args = ap.parse_args()
     try:
         from playwright.sync_api import sync_playwright
@@ -538,12 +436,6 @@ def main():
     deck = Path(args.deck).resolve()
     out = Path(args.out or deck.parent / "snaps").resolve()
     out.mkdir(parents=True, exist_ok=True)
-    if args.part:
-        with sync_playwright() as p:
-            br = launch(p)
-            Path(args.part_to).write_text(json.dumps(check_slides(br, deck, out, args, {int(i) for i in args.part.split(",")})))
-            br.close()
-        return 0
     for f in [*out.glob("*.png"), out / "numbers.txt"]:
         f.unlink(missing_ok=True)
     report = []
