@@ -153,7 +153,8 @@
       const fresh = !sl.S || Math.abs(sl.S.h - r.height * mmPerPx) > .3 || Math.abs(sl.S.w - r.width * mmPerPx) > .3;
       if (fresh) { sl.S = paintBase(sl); drawLink(sl); }
       paintFigures(sl, sl.S);
-      sl.drawn = true; if (io) io.unobserve(sl.r.node); if (fresh) sl.at = lay(sl);   // a redraw on the old base may have moved its tag: the next late font repaints it
+      sl.drawn = true; if (io) io.unobserve(sl.r.node);   // or a later observe() of the same sheet would report nothing
+      if (fresh) sl.at = lay(sl);   // a redraw on the old base may have moved its tag: the next late font repaints it
     } catch (e) { sl.failed = e.message; L.err(`sheet ${sl.ctx.index + 1}`, 'drawing failed: ' + e.message); console.error(e); }
     finally { sl.drawing = false; L.busy--; }
   }
@@ -260,7 +261,7 @@
     const again = () => { relayout(); L.slides.forEach(sl => { if (sl.drawn && sl.at !== lay(sl)) repaint(sl); }); };   // painting a sheet is the page's big cost: only where the new letters moved something
     if (document.fonts) document.fonts.addEventListener('loadingdone', () => L.keepPlace(again));
     L.netLate(again);
-    let t, wide = innerWidth; addEventListener('resize', () => { if (innerWidth === wide) return; wide = innerWidth; clearTimeout(t); t = setTimeout(() => { relayout(); L.slides.forEach(sl => { if (sl.drawn) repaint(sl); }); }, 150); });
+    let t, wide = innerWidth; addEventListener('resize', () => { if (innerWidth === wide) return; wide = innerWidth; clearTimeout(t); t = setTimeout(() => { relayout(); L.slides.forEach(sl => { if (sl.drawn || sl.failed) repaint(sl); }); }, 150); });
     addEventListener('beforeprint', () => { document.querySelectorAll('details').forEach(d => d.open = true); relayout(); L.slides.forEach(draw); });
     const m = /^#(\d+)/.exec(location.hash); if (m) L.go(+m[1] - 1);
   }
