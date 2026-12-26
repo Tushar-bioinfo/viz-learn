@@ -140,6 +140,9 @@
     if (red) K.breakMark(S, [6.5, 7], 2.6, pal);
     S.toCanvas(b.querySelector('canvas'));
   }
+  // where everything on a sheet stands: its paint is seeded, so with nothing moved a fresh one would be the same pixels
+  const lay = sl => { const n = sl.r.node, o = n.getBoundingClientRect(), t = L.slides[sl.ctx.index + 1], f = v => Math.round(v * 100) / 100;
+    return JSON.stringify([sl.thread, t && t.thread, sl.k, (sl.s.controls || []).map(c => sl.ctx.scope[c.name])]) + [...n.querySelectorAll('*')].map(e => { if (e.closest('.katex') && !e.matches('.katex')) return ''; const b = e.getBoundingClientRect(); return [b.left - o.left, b.top - o.top, b.width, b.height].map(f).join(); }).join('|'); };
   function draw(sl) {
     if (sl.drawing) return;
     sl.drawing = true; L.busy++;
@@ -149,7 +152,7 @@
       const r = sl.r.sheet.getBoundingClientRect();
       if (!sl.S || Math.abs(sl.S.h - r.height * mmPerPx) > .3 || Math.abs(sl.S.w - r.width * mmPerPx) > .3) { sl.S = paintBase(sl); drawLink(sl); }
       paintFigures(sl, sl.S);
-      sl.drawn = true;
+      sl.drawn = true; sl.at = lay(sl);
     } catch (e) { sl.failed = e.message; L.err(`sheet ${sl.ctx.index + 1}`, 'drawing failed: ' + e.message); console.error(e); }
     finally { sl.drawing = false; L.busy--; }
   }
@@ -250,7 +253,7 @@
     relayout();
     if (CHECK) L.slides.forEach(draw); else drawNear();
     L.ready = true;
-    const again = () => { relayout(); L.slides.forEach(sl => { if (sl.drawn) { sl.S = null; draw(sl); } }); };
+    const again = () => { relayout(); L.slides.forEach(sl => { if (sl.drawn && sl.at !== lay(sl)) { sl.S = null; draw(sl); } }); };   // painting a sheet is the page's big cost: only where the new letters moved something
     if (document.fonts) document.fonts.addEventListener('loadingdone', () => L.keepPlace(again));
     L.netLate(again);
     let t, wide = innerWidth; addEventListener('resize', () => { if (innerWidth === wide) return; wide = innerWidth; clearTimeout(t); t = setTimeout(() => { relayout(); L.slides.forEach(sl => { if (sl.drawn) { sl.S = null; draw(sl); } }); }, 150); });
