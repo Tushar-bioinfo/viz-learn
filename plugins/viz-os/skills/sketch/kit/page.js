@@ -250,7 +250,9 @@
     relayout();
     if (CHECK) L.slides.forEach(draw); else drawNear();
     L.ready = true;
-    if (document.fonts) document.fonts.addEventListener('loadingdone', () => { relayout(); L.slides.forEach(sl => { if (sl.drawn) { sl.S = null; draw(sl); } }); });
+    const again = () => { relayout(); L.slides.forEach(sl => { if (sl.drawn) { sl.S = null; draw(sl); } }); };
+    if (document.fonts) document.fonts.addEventListener('loadingdone', () => L.keepPlace(again));
+    L.netLate(again);
     let t, wide = innerWidth; addEventListener('resize', () => { if (innerWidth === wide) return; wide = innerWidth; clearTimeout(t); t = setTimeout(() => { relayout(); L.slides.forEach(sl => { if (sl.drawn) { sl.S = null; draw(sl); } }); }, 150); });
     addEventListener('beforeprint', () => { document.querySelectorAll('details').forEach(d => d.open = true); relayout(); L.slides.forEach(draw); });
     const m = /^#(\d+)/.exec(location.hash); if (m) L.go(+m[1] - 1);
@@ -258,7 +260,7 @@
   function measureEarly() { document.documentElement.style.setProperty('--full', fullWidth() + 'px'); }
   // tags are drawn to the measured size of their words, so the lettering must be in before the first drawing
   const fontsIn = () => document.fonts ? Promise.all(['400 20px "Kevin Sans"', '400 17px "Source Serif 4"'].map(f => document.fonts.load(f))).catch(() => {}) : Promise.resolve();
-  const start = () => Promise.race([fontsIn(), new Promise(r => setTimeout(r, 2500))]).then(boot).catch(e => { L.err('boot', e.message); console.error(e); });
+  const start = () => L.netWait(fontsIn).then(boot).catch(e => { L.err('boot', e.message); console.error(e); });
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();
   addEventListener('error', e => L.err('page', e.message));
 })();

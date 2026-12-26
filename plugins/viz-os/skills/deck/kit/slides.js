@@ -26,12 +26,40 @@
     return s.trim();
   };
   L.renderTex = function (el, tex, display) {
-    if (window.katex) {
-      try { window.katex.render(tex, el, { displayMode: !!display, throwOnError: false, strict: 'ignore', trust: TRUST, output: 'html' }); return true; }
+    if (window.katex && texIn()) {
+      try { window.katex.render(tex, el, { displayMode: !!display, throwOnError: false, strict: 'ignore', trust: TRUST, output: 'html' }); el.classList.remove('tex-fallback'); el._late = null; return true; }
       catch (e) { L.err('formula', `${e.message} in "${tex}"`); }
     }
-    el.textContent = L.texPlain(tex); el.classList.add('tex-fallback'); return false;
+    el.textContent = L.texPlain(tex); el.classList.add('tex-fallback'); el._late = () => L.renderTex(el, tex, display); return false;
   };
+
+  // ---------- the network: KaTeX and the web fonts come from it, the lesson does not, so the lesson never waits long for them ----------
+  // build.py's tags block nothing and report to VIZOS_NET. The page draws once all have landed or failed, or at NET_WAIT ms after it
+  // opened, whichever is first: long enough that a normal connection draws once, with its formulas. What lands later is taken in
+  // where the reader is. The check waits for all of them, however long, since it measures formulas
+  const NET = window.VIZOS_NET || { want: [], got: {} }, NET_WAIT = 600, CHECK = new URLSearchParams(location.search).has('check');
+  const settled = () => NET.want.every(k => k in NET.got);
+  const texIn = () => !NET.want.includes('texcss') || NET.got.texcss === true;   // formulas without their stylesheet are unreadable
+  L.netWait = (more = () => null) => new Promise(done => {
+    const all = () => { if (settled()) { NET.on = null; Promise.race([Promise.resolve(more()), new Promise(r => setTimeout(r, 2500))]).then(done, done); } };
+    NET.on = all; all();
+    if (!CHECK) setTimeout(done, Math.max(0, NET_WAIT - performance.now())); });
+  // after the first drawing: a formula shown as plain text turns into the real one, then `redraw` measures the page again
+  L.netLate = redraw => {
+    const take = () => { const wait = window.katex && texIn() ? [...document.querySelectorAll('.tex-fallback')].filter(e => e._late) : [];
+      if (wait.length) L.keepPlace(() => { wait.forEach(e => e._late()); redraw(); }); };
+    if (CHECK && NET.got.texcss === false) L.err('formula', 'the KaTeX stylesheet did not load: formulas show as plain text');
+    NET.on = take; take(); };
+  // redraw without moving the reader: what they were reading stays at the same height in the window
+  L.keepPlace = fn => {
+    if (!(scrollY > 0)) return fn();
+    const line = innerHeight * .45, was = [], root = document.documentElement;
+    for (let e = document.elementFromPoint(innerWidth / 2, line); e && e !== document.body && e !== root; e = e.parentElement) was.push([e, e.getBoundingClientRect().top]);
+    root.style.overflowAnchor = 'none';   // the browser's own correction would add to this one
+    fn();
+    const hit = was.find(([e]) => e.isConnected && e.getClientRects().length);
+    if (hit) scrollBy({ top: hit[0].getBoundingClientRect().top - hit[1], behavior: 'instant' });
+    requestAnimationFrame(() => requestAnimationFrame(() => { root.style.overflowAnchor = ''; })); };
   // interpolate {{expr|fmt}} inside a string; inTex = numbers formatted for TeX
   const FMT = /^(\d+|s\d+|%\d*|e\d*|,|int)$/;
   const splitFmt = raw => { const k = raw.lastIndexOf('|'); if (k > 0 && FMT.test(raw.slice(k + 1).trim())) { const f = raw.slice(k + 1).trim(); return [raw.slice(0, k), /^\d+$/.test(f) ? +f : f]; } return [raw, undefined]; };
