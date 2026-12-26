@@ -10,14 +10,14 @@ Each tools/class-cases/<name>.yaml says what it expects in "# expect:" lines at 
   TEXT         TEXT appears in the build or check output, or in the page's numbers.txt (e.g. "slide 2: The mean was 7.9")
 The browser check runs only when the build output alone cannot settle the case.
 """
-import subprocess, sys
-from concurrent.futures import ThreadPoolExecutor
+import re, sys
 from pathlib import Path
+
+import warm
 
 ROOT = Path(__file__).resolve().parent.parent
 CASES = ROOT / "tools" / "class-cases"
 LESSON = ROOT / "plugins/viz-os/skills/class/scripts/lesson.py"
-CHECK = ROOT / "plugins/viz-os/skills/deck/scripts/check.py"
 OUT = ROOT / "out" / "class-cases"
 
 
@@ -31,17 +31,21 @@ def run(path):
         return name, "no `# expect:` lines"
     html = OUT / f"{name}.html"
     html.unlink(missing_ok=True)
-    log = subprocess.run([sys.executable, LESSON, path, "-o", html], capture_output=True, text=True)
-    text = log.stdout + log.stderr
-    built = " 0 errors" in text
+    text = warm.build(path, html)
+    built, ran, code = " 0 errors" in text, True, 0
     pos = [w for w in want if w not in ("clean", "builds") and not w.startswith("not:")]
     if html.exists() and ({"clean", "builds"} & set(want) or any(w.startswith("not:") for w in want) or any(w not in text for w in pos)):
-        chk = subprocess.run([sys.executable, CHECK, html, "--out", OUT / name], capture_output=True, text=True)
-        text += chk.stdout + chk.stderr
-        nums = OUT / name / "numbers.txt"   # the text each slide shows, numbers formatted, as the browser drew it
+        nums = OUT / name / "numbers.txt"
+        nums.unlink(missing_ok=True)
+        code, seen = warm.check(html, OUT / name)
+        text += seen
+        ran = code in (0, 1) and re.search(r"^check: \d+ warnings", seen, re.M)   # else no browser, or it broke off: it proves nothing
+        # the text each slide shows, numbers formatted, as the browser drew it
         text += "\n" + nums.read_text() if nums.exists() else ""
     (OUT / f"{name}.log").write_text(text)
-    checked = "\ncheck: 0 warnings" in "\n" + text
+    if not ran:
+        return name, "the browser check did not finish"
+    checked = code == 0 and "\ncheck: 0 warnings" in "\n" + text
     for w in want:
         if w == "clean" and not (" 0 errors  0 warnings" in text and checked):
             return name, "not clean"
@@ -57,13 +61,13 @@ def run(path):
 def main(names):
     OUT.mkdir(parents=True, exist_ok=True)
     paths = sorted(CASES.glob("*.yaml")) if not names else [CASES / f"{n.removesuffix('.yaml')}.yaml" for n in names]
-    with ThreadPoolExecutor(4) as pool:
-        results = list(pool.map(run, paths))
+    with warm.Pool(LESSON) as pool:
+        results = pool.map(run, paths)
     for name, r in results:
         print(f"class case {name} | {r}")
     bad = [n for n, r in results if r != "ok"]
     print(f"class cases: {len(results) - len(bad)}/{len(results)} ok")
-    return 1 if bad else 0
+    return 1 if bad or not results else 0
 
 
 if __name__ == "__main__":
