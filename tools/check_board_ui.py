@@ -44,7 +44,7 @@ IMAGES = """() => [...document.querySelectorAll('.bvis img')].map(m => { const r
 # The tests give the page time to finish a move: timers, tweens, a pop-up's fade. That time is let pass at once: the page's clock runs
 # on by at least `ms` (Playwright's clock: timers, frames, dates) and its CSS animations with it. What only the browser can do, such as scroll events,
 # a smooth scroll and observers, still happens in real frames, so those are waited for on both sides.
-FRAME = """async () => { const frame = () => new Promise(r => { const o = new IntersectionObserver(() => { o.disconnect(); r(); }); o.observe(document.documentElement); setTimeout(r, 2000); });
+FRAME = """async () => { const frame = () => new Promise(r => { const o = new IntersectionObserver(() => { clearTimeout(t); o.disconnect(); r(); }), t = setTimeout(() => { o.disconnect(); r(); }, 2000); o.observe(document.documentElement); });
   let y, n = 0; do { if (n++ > 200) throw new Error('the page never stops scrolling'); y = scrollY; await frame(); await frame(); } while (scrollY !== y); }"""
 PASS = "ms => document.getAnimations().forEach(a => { try { if (a.playState === 'running') a.currentTime = Math.min(a.currentTime + ms, a.effect.getComputedTiming().endTime); } catch (e) { /* its element went */ } })"
 
@@ -720,16 +720,20 @@ def split_drag(page):
     x, y = g["x"], g["y"]; page.mouse.move(x, y); page.mouse.down()
     l0, f0 = page.evaluate("[window._lay, window._fr]")
     for k in range(1, 21):
-        page.mouse.move(x - 8 * k, y)
+        page.mouse.move(x - 60 - 5 * k, y)   # the first is a jump off the handle, as in a fast drag: only a captured pointer still reaches it
     l1, f1 = page.evaluate("[window._lay, window._fr]")   # before any time is let pass, which would add frames of its own
     # the browser itself hands on about one real move a frame, so send 20 in one go: none may lay the page out before the next frame, then one does
-    page.wait_for_timeout(120)
+    page.wait_for_timeout(120); dragged = page.evaluate(SPLIT_GEO)["x"]   # where the real moves alone brought it
     at, burst = page.evaluate("""x => { const e = document.querySelector('.fsplit[data-t]'), a = window._lay;
-      for (let k = 0; k < 20; k++) e.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, clientX: x + k / 10 })); return [a, window._lay - a]; }""", x - 160)
+      for (let k = 0; k < 20; k++) e.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, clientX: x + (19 - k) / 10 })); return [a, window._lay - a]; }""", x - 160)
     page.wait_for_timeout(120); l2 = page.evaluate("window._lay")
     page.mouse.up(); g2 = geo()
     lays, frs = l1 - l0, f1 - f0
-    if l2 == at or lays > frs + 1:
+    if abs(dragged - (x - 160)) > 6:
+        bad.append(f"the real drag left the handle at {dragged:.0f} for the pointer at {x - 160:.0f}")
+    if l2 - at != 1:
+        bad.append(f"{l2 - at} layouts for 20 moves in one go, not 1")
+    if lays > frs + 1:
         bad.append(f"{lays} layouts in {frs} frames")
     if burst:
         bad.append(f"{burst} layouts for 20 moves inside one frame")
