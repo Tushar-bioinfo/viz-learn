@@ -66,7 +66,7 @@
     const run = stop => { let out = '', after = '', group = -1, word = false;   // word: the last piece was a word or a function's name, which no sign may follow
       const add = g => { if (!g) return; if (after === 'f' && /^[\p{L}\p{N}(√[]/u.test(g)) out = out.replace(/\s+$/, '') + (/^[ΣΠ∫]/.test(g) ? ' ' : ' · '); else if (after === 's' && /^[\p{L}\p{N}√]/u.test(g)) out += ' '; if (g.trim()) { after = ''; word = false; } out += g; };
       const apart = () => { const o = out.replace(/\s+$/, ''); if (word) { if (/\S$/.test(out)) out += ' '; return; } if (!/[\p{L}\p{M}\p{N})₀-₉⁰-⁹²³¹ⁿ]$/u.test(o)) return; out = o + (/[ΣΠ∫](?:[_^]\([^)]*\)|[₀-₉ᵢⱼₖₙ⁰-⁹²³¹ⁿ])*$/u.test(o) ? ' ' : ' · '); };
-      const put = g => { const frac = /\/[^\s)]*$/.test(g); if (frac && t[i] !== '^') apart(); const n = out.length; add(g); group = Math.max(n, out.length - g.length); if (frac) after = 'f'; };
+      const put = g => { const frac = /\/(?:\([^)]*\)|[^\s)]+)$/.test(g) && !closed(g, false); if (frac && t[i] !== '^') apart(); const n = out.length; add(g); group = Math.max(n, out.length - g.length); if (frac) after = 'f'; };
       while (i < t.length) { const c = t[i];
         if (c === '}') { i++; if (stop === '}') return out; continue; }
         if (c === '{') { i++; put(run('}')); continue; }

@@ -20,7 +20,7 @@ KATEX_V = "0.16.11"
 NET = ("<script>window.VIZOS_NET={want:[],got:{},held:[],on:null};"
        "function vzNet(k,ok){const N=window.VIZOS_NET;N.got[k]=ok;if(k==='texjs')N.held.splice(0).forEach(f=>f());N.on&&N.on()}"
        "function vzSheet(l,k){const N=window.VIZOS_NET,go=()=>{if(l.rel==='stylesheet')return;l.onload=()=>vzNet(k,true);l.rel='stylesheet'};"
-       "if(!N.want.includes('texjs')||'texjs' in N.got)go();else{N.held.push(go);setTimeout(go,4000)}}</script>")
+       "if(!N.want.includes('texjs')||'texjs' in N.got)go();else{N.held.push(go);setTimeout(go,Math.max(0,4000-performance.now()))}}</script>")
 
 
 def net_css(key, href):
