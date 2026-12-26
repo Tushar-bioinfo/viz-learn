@@ -40,6 +40,22 @@ SHAPES = """() => VizOS.slides.flatMap(sl => { const specs = (sl.s.steps || []).
 IMAGES = """() => [...document.querySelectorAll('.bvis img')].map(m => { const r = m.getBoundingClientRect(); return (r.width / r.height) / (m.naturalWidth / m.naturalHeight); })"""
 
 
+# The tests give the page time to finish a move: timers, tweens, a pop-up's fade. That time is let pass at once: the page's clock runs
+# on by `ms` (Playwright's clock: timers, frames, dates) and its CSS animations with it. What only the browser can do, such as scroll events,
+# a smooth scroll and observers, still happens in real frames, so those are waited for on both sides.
+FRAME = """async () => { const frame = () => new Promise(r => { const o = new IntersectionObserver(() => { o.disconnect(); r(); }); o.observe(document.documentElement); });
+  let y; do { y = scrollY; await frame(); await frame(); } while (scrollY !== y); }"""
+PASS = "ms => document.getAnimations().forEach(a => { try { if (a.playState === 'running') a.currentTime = Math.min(a.currentTime + ms, a.effect.getComputedTiming().endTime); } catch (e) { /* its element went */ } })"
+
+
+def elapse(page, ms):
+    page.evaluate(FRAME)
+    page.clock.run_for(ms)
+    page.evaluate(PASS, ms)
+    page.evaluate(FRAME)
+    page.clock.run_for(20)   # the frame a scroll or a resize asked for
+
+
 def open_page(ctx, name):
     page = ctx.new_page()
     page.goto((EX / name / "lesson.html").as_uri())
@@ -1129,10 +1145,11 @@ def series_colours(books):
 
 def main(names):
     try:
-        from playwright.sync_api import sync_playwright
+        from playwright.sync_api import Page, sync_playwright
     except ImportError:
         print("board ui tests: playwright is not installed: not checked")
         return 2
+    Page.wait_for_timeout = elapse
     names = names or sorted(p.parent.name for p in EX.glob("*/lesson.yaml"))
     res, series = [], {}
     with sync_playwright() as p:
@@ -1142,6 +1159,7 @@ def main(names):
             print(f"board ui tests: {e}: not checked")
             return 2
         ctx = br.new_context(viewport={"width": 1440, "height": 900})
+        ctx.clock.install()
         for name in names:
             Y = yaml.safe_load((EX / name / "lesson.yaml").read_text())
             dj = EX / name / (Y.get("data_file") or "data.json")
