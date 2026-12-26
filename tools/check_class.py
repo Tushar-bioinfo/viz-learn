@@ -10,7 +10,7 @@ Each tools/class-cases/<name>.yaml says what it expects in "# expect:" lines at 
   TEXT         TEXT appears in the build or check output, or in the page's numbers.txt (e.g. "slide 2: The mean was 7.9")
 The browser check runs only when the build output alone cannot settle the case.
 """
-import sys
+import re, sys
 from pathlib import Path
 
 import warm
@@ -32,14 +32,20 @@ def run(path):
     html = OUT / f"{name}.html"
     html.unlink(missing_ok=True)
     text = warm.build(path, html)
-    built = " 0 errors" in text
+    built, ran, code = " 0 errors" in text, True, 0
     pos = [w for w in want if w not in ("clean", "builds") and not w.startswith("not:")]
     if html.exists() and ({"clean", "builds"} & set(want) or any(w.startswith("not:") for w in want) or any(w not in text for w in pos)):
-        text += warm.check(html, OUT / name)
-        nums = OUT / name / "numbers.txt"   # the text each slide shows, numbers formatted, as the browser drew it
+        nums = OUT / name / "numbers.txt"
+        nums.unlink(missing_ok=True)
+        code, seen = warm.check(html, OUT / name)
+        text += seen
+        ran = code in (0, 1) and re.search(r"^check: \d+ warnings", seen, re.M)   # else no browser, or it broke off: it proves nothing
+        # the text each slide shows, numbers formatted, as the browser drew it
         text += "\n" + nums.read_text() if nums.exists() else ""
     (OUT / f"{name}.log").write_text(text)
-    checked = "\ncheck: 0 warnings" in "\n" + text
+    if not ran:
+        return name, "the browser check did not finish"
+    checked = code == 0 and "\ncheck: 0 warnings" in "\n" + text
     for w in want:
         if w == "clean" and not (" 0 errors  0 warnings" in text and checked):
             return name, "not clean"
@@ -61,7 +67,7 @@ def main(names):
         print(f"class case {name} | {r}")
     bad = [n for n, r in results if r != "ok"]
     print(f"class cases: {len(results) - len(bad)}/{len(results)} ok")
-    return 1 if bad else 0
+    return 1 if bad or not results else 0
 
 
 if __name__ == "__main__":

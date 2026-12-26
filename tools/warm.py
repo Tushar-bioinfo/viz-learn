@@ -109,11 +109,12 @@ def load_check():
 
 
 def check(html, out):
+    """check.py's exit code and its text."""
     if "check" not in W:
         W["check"] = load_check()
     argv, sys.argv = sys.argv, [str(CHECK), str(html), "--out", str(out)]
     try:
-        return as_command(W["check"].main)[1]
+        return as_command(W["check"].main)
     finally:
         sys.argv = argv
         if "br" in W:
