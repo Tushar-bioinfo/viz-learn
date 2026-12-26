@@ -221,12 +221,13 @@
     L.slides[0] && L.slides[0].r.node.classList.add('on');
     L.ready = true;
     // the formula fonts arrive only when a formula first needs them: measure again once they have
-    if (document.fonts) document.fonts.addEventListener('loadingdone', drawAll);
+    if (document.fonts) document.fonts.addEventListener('loadingdone', () => L.keepPlace(drawAll));
+    L.netLate(drawAll);
     const m = /^#(\d+)/.exec(location.hash);
     if (m) { const s = L.slides[+m[1] - 1]; if (s) { L.i = +m[1] - 1; requestAnimationFrame(() => s.r.node.scrollIntoView()); } }
     spy();
   }
-  const start = () => (document.fonts && document.fonts.ready ? Promise.race([document.fonts.ready, new Promise(r => setTimeout(r, 2500))]) : Promise.resolve()).then(boot).catch(e => { L.err('boot', e.message); console.error(e); });
+  const start = () => L.netWait().then(boot).catch(e => { L.err('boot', e.message); console.error(e); });
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();
   addEventListener('error', e => L.err('page', e.message));
 })();

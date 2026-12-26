@@ -140,6 +140,9 @@
     if (red) K.breakMark(S, [6.5, 7], 2.6, pal);
     S.toCanvas(b.querySelector('canvas'));
   }
+  // where everything on a sheet stands: its paint is seeded, so with nothing moved a fresh one would be the same pixels
+  const lay = sl => { const n = sl.r.node, o = n.getBoundingClientRect(), t = L.slides[sl.ctx.index + 1], f = v => Math.round(v * 100) / 100;
+    return JSON.stringify([sl.thread, t && t.thread, sl.k, (sl.s.controls || []).map(c => sl.ctx.scope[c.name])]) + [...n.querySelectorAll('*')].map(e => { if (e.closest('.katex') && !e.matches('.katex')) return ''; const b = e.getBoundingClientRect(); return [b.left - o.left, b.top - o.top, b.width, b.height].map(f).join(); }).join('|'); };
   function draw(sl) {
     if (sl.drawing) return;
     sl.drawing = true; L.busy++;
@@ -147,9 +150,10 @@
       L.fill(sl.r.node, sl.ctx.scope);
       sl.r.show && sl.r.show(sl.k);
       const r = sl.r.sheet.getBoundingClientRect();
-      if (!sl.S || Math.abs(sl.S.h - r.height * mmPerPx) > .3 || Math.abs(sl.S.w - r.width * mmPerPx) > .3) { sl.S = paintBase(sl); drawLink(sl); }
+      const fresh = !sl.S || Math.abs(sl.S.h - r.height * mmPerPx) > .3 || Math.abs(sl.S.w - r.width * mmPerPx) > .3;
+      if (fresh) { sl.S = paintBase(sl); drawLink(sl); }
       paintFigures(sl, sl.S);
-      sl.drawn = true;
+      sl.drawn = true; if (fresh) sl.at = lay(sl);   // a redraw on the old base may have moved its tag: the next late font repaints it
     } catch (e) { sl.failed = e.message; L.err(`sheet ${sl.ctx.index + 1}`, 'drawing failed: ' + e.message); console.error(e); }
     finally { sl.drawing = false; L.busy--; }
   }
@@ -250,7 +254,9 @@
     relayout();
     if (CHECK) L.slides.forEach(draw); else drawNear();
     L.ready = true;
-    if (document.fonts) document.fonts.addEventListener('loadingdone', () => { relayout(); L.slides.forEach(sl => { if (sl.drawn) { sl.S = null; draw(sl); } }); });
+    const again = () => { relayout(); L.slides.forEach(sl => { if (sl.drawn && sl.at !== lay(sl)) { sl.S = null; draw(sl); } }); };   // painting a sheet is the page's big cost: only where the new letters moved something
+    if (document.fonts) document.fonts.addEventListener('loadingdone', () => L.keepPlace(again));
+    L.netLate(again);
     let t, wide = innerWidth; addEventListener('resize', () => { if (innerWidth === wide) return; wide = innerWidth; clearTimeout(t); t = setTimeout(() => { relayout(); L.slides.forEach(sl => { if (sl.drawn) { sl.S = null; draw(sl); } }); }, 150); });
     addEventListener('beforeprint', () => { document.querySelectorAll('details').forEach(d => d.open = true); relayout(); L.slides.forEach(draw); });
     const m = /^#(\d+)/.exec(location.hash); if (m) L.go(+m[1] - 1);
@@ -258,7 +264,7 @@
   function measureEarly() { document.documentElement.style.setProperty('--full', fullWidth() + 'px'); }
   // tags are drawn to the measured size of their words, so the lettering must be in before the first drawing
   const fontsIn = () => document.fonts ? Promise.all(['400 20px "Kevin Sans"', '400 17px "Source Serif 4"'].map(f => document.fonts.load(f))).catch(() => {}) : Promise.resolve();
-  const start = () => Promise.race([fontsIn(), new Promise(r => setTimeout(r, 2500))]).then(boot).catch(e => { L.err('boot', e.message); console.error(e); });
+  const start = () => L.netWait(fontsIn).then(boot).catch(e => { L.err('boot', e.message); console.error(e); });
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();
   addEventListener('error', e => L.err('page', e.message));
 })();

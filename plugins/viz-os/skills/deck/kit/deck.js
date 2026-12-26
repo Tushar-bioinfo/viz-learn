@@ -273,11 +273,13 @@
     build(deck); chromeBuild(); bindInput();
     L.ready = true;
     // the formula fonts arrive only when a formula first needs them: measure again once they have
-    if (document.fonts) document.fonts.addEventListener('loadingdone', () => { L.slides.forEach(sl => sl.laid = false); layoutCurrent(); });
+    const again = () => { L.slides.forEach(sl => sl.laid = false); layoutCurrent(); };
+    if (document.fonts) document.fonts.addEventListener('loadingdone', again);
     const m = /^#(\d+)(?:\.(\d+))?/.exec(location.hash);
     L.go(m ? +m[1] - 1 : 0, m && m[2] ? +m[2] : null);
+    L.netLate(again);
   }
-  const start = () => (document.fonts && document.fonts.ready ? Promise.race([document.fonts.ready, new Promise(r => setTimeout(r, 2500))]) : Promise.resolve()).then(boot).catch(e => { L.err('boot', e.message); console.error(e); });
+  const start = () => L.netWait().then(boot).catch(e => { L.err('boot', e.message); console.error(e); });
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();
   addEventListener('error', e => L.err('page', e.message));
 })();

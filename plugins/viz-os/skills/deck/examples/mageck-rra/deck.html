@@ -1,4 +1,4 @@
-<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#0b0c0e"><title>How MAGeCK RRA finds the genes a screen knocked out</title><link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link href="https://fonts.googleapis.com/css2?family=Inter:wght@400..900&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet"><link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.11/katex.min.css"><script defer src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.11/katex.min.js"></script><style>/* viz-os 2: the proff BlockFrame look for learning decks. Flat dark blocks with thick grey borders and hard offset
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#0b0c0e"><title>How MAGeCK RRA finds the genes a screen knocked out</title><script>window.VIZOS_NET={want:[],got:{},held:[],on:null};function vzNet(k,ok){const N=window.VIZOS_NET;N.got[k]=ok;if(k==='texjs')N.held.splice(0).forEach(f=>f());N.on&&N.on()}function vzSheet(l,k){const N=window.VIZOS_NET,go=()=>{if(l.rel==='stylesheet')return;l.onload=()=>vzNet(k,true);l.rel='stylesheet'};if(!N.want.includes('texjs')||'texjs' in N.got)go();else{N.held.push(go);setTimeout(go,Math.max(0,4000-performance.now()))}}</script><link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><script>VIZOS_NET.want.push("fonts")</script><link rel="preload" as="style" href="https://fonts.googleapis.com/css2?family=Inter:wght@400..900&family=JetBrains+Mono:wght@500;700&display=swap" onload="vzSheet(this,'fonts')" onerror="vzNet('fonts',false)"><script>VIZOS_NET.want.push("texcss")</script><link rel="preload" as="style" href="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.11/katex.min.css" onload="vzSheet(this,'texcss')" onerror="vzNet('texcss',false)"><script>VIZOS_NET.want.push("texjs")</script><script async src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.11/katex.min.js" onload="vzNet('texjs',true)" onerror="vzNet('texjs',false)"></script><style>/* viz-os 2: the proff BlockFrame look for learning decks. Flat dark blocks with thick grey borders and hard offset
    shadows, heavy Inter headlines, monospace tags, one hot orange. Nothing glows and nothing is glass: the figure is
    the hero, and the chrome around it is plain and square.
    Orange marks the answer and what matters now (the result cell, the hero number, the current step), never a background.
@@ -898,7 +898,7 @@ table.t td.cur.now { color: var(--on) !important; }
     log1p: vec(Math.log1p), floor: vec(Math.floor), ceil: vec(Math.ceil), sign: vec(Math.sign),
     round: vec((x, d = 0) => Math.round(x * 10 ** d) / 10 ** d), pow: vec(Math.pow),
     sum: agg(a => a.reduce((s, x) => s + x, 0)), mean: agg(mean), var: agg(variance), sd: agg(a => Math.sqrt(variance(a))),
-    min: agg(a => Math.min(...a)), max: agg(a => Math.max(...a)), median: agg(a => quant(a, .5)), geomean: agg(a => Math.exp(mean(a.map(Math.log)))), count: agg(a => a.length), len: a => Array.isArray(a) ? a.length : 1,
+    min: agg(a => a.reduce((m, v) => Math.min(m, v), Infinity)), max: agg(a => a.reduce((m, v) => Math.max(m, v), -Infinity)), median: agg(a => quant(a, .5)), geomean: agg(a => Math.exp(mean(a.map(Math.log)))), count: agg(a => a.length), len: a => Array.isArray(a) ? a.length : 1,
     quantile: (a, p) => quant(flat([a]), p), cumsum: a => { let s = 0; return a.map(x => s += x); }, sort: a => [...a].sort((x, y) => x - y),
     rank: a => { const s = a.map((v, i) => [v, i]).sort((x, y) => x[0] - y[0]), r = []; s.forEach(([, i], k) => r[i] = k + 1); return r; },
     at: (a, i) => a[i], first: a => a[0], last: a => a[a.length - 1],
@@ -1149,11 +1149,54 @@ table.t td.cur.now { color: var(--on) !important; }
       return counts.map((c, i) => { const w = edges[i + 1] - edges[i]; return { x0: edges[i], x1: edges[i + 1], y: s.density ? c / tot / w : c, n: c }; });   // density: per unit of x, so it sits on a pmf or pdf
     }
     const X = L.val(s.x, scope, where), Y = s.y == null ? 0 : L.val(s.y, scope, where);
-    if (Array.isArray(X)) return X.map((x, i) => [x, Array.isArray(Y) ? Y[i] : Y]).filter(p => p[1] != null && !Number.isNaN(p[1]));
-    if (Array.isArray(Y)) return Y.map((y, i) => [i, y]);
+    if (Array.isArray(X)) {
+      const was = s.was; if (was && was.X === X && was.Y === Y) return was.pts;   // a slider that moved something else: the same list, not a copy
+      const pts = X.map((x, i) => [x, Array.isArray(Y) ? Y[i] : Y]).filter(p => p[1] != null && !Number.isNaN(p[1]));
+      if (pts.length <= HUGE) return pts;
+      // worked out again, as in y: '-log10(p)', but with the same values: still the same list
+      const same = was && was.pts.length === pts.length && pts.every((p, i) => Object.is(p[0], was.pts[i][0]) && Object.is(p[1], was.pts[i][1]));
+      s.was = { X, Y, pts: same ? was.pts : pts };
+      return s.was.pts; }
+    if (Array.isArray(Y)) { const was = s.was; if (was && was.X === null && was.Y === Y) return was.pts;
+      const pts = Y.map((y, i) => [i, y]); if (pts.length > HUGE) s.was = { X: null, Y, pts }; return pts; }
     return [];
   }
 
+  // Math.min(...list) fails on a long list (each item becomes an argument)
+  const low = a => { let m = Infinity; for (let v of a) { v = +v; if (!(v >= m)) m = v; if (m !== m) return NaN; } return m; };
+  const high = a => { let m = -Infinity; for (let v of a) { v = +v; if (!(v <= m)) m = v; if (m !== m) return NaN; } return m; };
+  // more dots than this (a whole genome) are painted once into a picture; below it each dot is its own circle, as always
+  const HUGE = 2000;
+  // counts the dots inside a box, up to 32, looking only at the cells the box touches; near(x, y, r): is a dot under the pointer
+  function cells(pts, size = 24) {
+    const at = new Map(), id = (i, j) => i * 100003 + j;
+    for (const p of pts) { const q = id(Math.floor(p[0] / size), Math.floor(p[1] / size)), a = at.get(q); if (a) a.push(p); else at.set(q, [p]); }
+    const count = (b, n) => { for (let i = Math.floor(b[0] / size); i <= Math.floor(b[2] / size) && n < 32; i++) for (let j = Math.floor(b[1] / size); j <= Math.floor(b[3] / size) && n < 32; j++)
+      for (const p of at.get(id(i, j)) || []) if (p[0] > b[0] && p[0] < b[2] && p[1] > b[1] && p[1] < b[3] && ++n === 32) break;
+      return Math.min(n, 32); };
+    count.near = (x, y, r) => { for (let i = Math.floor((x - r) / size); i <= Math.floor((x + r) / size); i++) for (let j = Math.floor((y - r) / size); j <= Math.floor((y + r) / size); j++)
+      if ((at.get(id(i, j)) || []).some(p => Math.hypot(p[0] - x, p[1] - y) <= r)) return true;
+      return false; };
+    return count;
+  }
+  // does any segment of a line that may touch `box` pass `test`? A long line is cut into runs, and a run whose own box lies clear is skipped whole
+  const RUN = 64;
+  function someSeg(pts, box, test) {
+    if (pts.length <= 4 * RUN) return pts.some((p, i) => i && test(pts[i - 1], p));
+    if (!pts.runs) { pts.runs = []; for (let i = 0; i < pts.length - 1; i += RUN) { const run = pts.slice(i, i + RUN + 1), xs = run.map(p => p[0]), ys = run.map(p => p[1]); pts.runs.push([low(xs), low(ys), high(xs), high(ys), run]); } }
+    return pts.runs.some(([x0, y0, x1, y1, run]) => !(x1 < box[0] || x0 > box[2] || y1 < box[1] || y0 > box[3]) && run.some((p, i) => i && test(run[i - 1], p)));
+  }
+  // the same dots as the circles: a disc in the colour with a ring over its edge, the two sharing one opacity
+  function cloud(pts, box, r, c, ring, sw, alpha) {
+    const k = Math.min(3, Math.max(2, (window.devicePixelRatio || 1) * (L.scale || 1))), cv = document.createElement('canvas'), [x0, y0, x1, y1] = box, T = 2 * Math.PI, inner = Math.max(0, r - sw / 2);
+    cv.width = Math.ceil((x1 - x0) * k); cv.height = Math.ceil((y1 - y0) * k);
+    const q = cv.getContext('2d'); q.scale(k, k); q.translate(-x0, -y0); q.globalAlpha = alpha;
+    for (const [x, y] of pts) { q.fillStyle = c; q.beginPath(); q.arc(x, y, inner, 0, T); q.fill();
+      q.fillStyle = ring; q.beginPath(); q.arc(x, y, r + sw / 2, 0, T); q.arc(x, y, inner, 0, T, true); q.fill(); }
+    return cv.toDataURL();
+  }
+
+  L.chartParts = { cells, someSeg, segBox };   // for a test of the two shortcuts against the plain way
   L.chart = function (host, spec, scopeOf, opts = {}) {
     const id = 'c' + (++uid);
     const C = { host, spec, steps: 0, k: 0 };
@@ -1197,8 +1240,8 @@ table.t td.cur.now { color: var(--on) !important; }
       const raw = series.map(s => ({ s, d: s.fn || s.values != null ? null : seriesData(s, scope) }));
       if (!cats && (Number.isNaN(xdom[0]) || Number.isNaN(xdom[1]))) {
         const allx = []; raw.forEach(r => r.d && r.d.forEach(p => allx.push(p[0])));
-        series.forEach(s => { if (s.values != null) { const v = L.val(s.values, scope); if (Array.isArray(v)) allx.push(...v); } });
-        if (allx.length) { let a = Math.min(...allx), b = Math.max(...allx); const pad = (b - a || 1) * .06; if (Number.isNaN(xdom[0])) xdom[0] = xs.log ? a / 1.3 : a - pad; if (Number.isNaN(xdom[1])) xdom[1] = xs.log ? b * 1.3 : b + pad; }
+        series.forEach(s => { if (s.values != null) { const v = L.val(s.values, scope); if (Array.isArray(v)) v.forEach(x => allx.push(x)); } });
+        if (allx.length) { let a = low(allx), b = high(allx); const pad = (b - a || 1) * .06; if (Number.isNaN(xdom[0])) xdom[0] = xs.log ? a / 1.3 : a - pad; if (Number.isNaN(xdom[1])) xdom[1] = xs.log ? b * 1.3 : b + pad; }
         else { if (Number.isNaN(xdom[0])) xdom[0] = 0; if (Number.isNaN(xdom[1])) xdom[1] = 1; }
       }
       const data = series.map((s, i) => raw[i].d || seriesData(s, scope, xs, xdom));
@@ -1207,7 +1250,7 @@ table.t td.cur.now { color: var(--on) !important; }
         const ally = []; data.forEach((d, i) => d.forEach(p => ally.push(Array.isArray(p) ? p[1] : p.y)));
         marks.forEach(m => { if (m.kind === 'point' || m.kind === 'label') { const at = m.at || [m.x, m.y]; const v = L.val(at[1], scope); if (Number.isFinite(v)) ally.push(v); } if (m.kind === 'hline') { const v = L.val(m.y, scope); if (Number.isFinite(v)) ally.push(v); } });
         const fin = ally.filter(Number.isFinite);
-        const lo = fin.length ? Math.min(...fin) : 0, hi = fin.length ? Math.max(...fin) : 1;
+        const lo = fin.length ? low(fin) : 0, hi = fin.length ? high(fin) : 1;
         const zero = !ys.log && (ys.zero ?? true);
         if (Number.isNaN(ydom[0])) ydom[0] = ys.log ? lo / 1.4 : zero ? Math.min(0, lo) : lo - (hi - lo) * .08;
         if (Number.isNaN(ydom[1])) ydom[1] = ys.log ? hi * 1.6 : hi + (hi - ydom[0]) * (ys.head ?? .16);
@@ -1251,6 +1294,7 @@ table.t td.cur.now { color: var(--on) !important; }
 
       const obstacles = []; // boxes labels must avoid: [x0,y0,x1,y1]
       const segs = [];      // drawn polylines (for the audit and label placement)
+      const clouds = [];    // the same for a painted cloud, sorted into cells
       const dense = [];     // dots too many to avoid one by one: labels avoid the cloud as a whole
       const layerS = el('g', {}, svg), layerM = el('g', {}, svg), layerL = el('g', {}, svg);
       const markG = (step, parent) => { const gg = el('g', { class: 'mk', 'data-mstep': step || 0 }, parent); return gg; };
@@ -1326,7 +1370,7 @@ table.t td.cur.now { color: var(--on) !important; }
           if (endLabels.includes(s) && clipped.length) { const p = clipped[clipped.length - 1]; labels.push({ text: s.label || s.name, ax: p[0] + 6, ay: p[1], pref: ['r'], step: s.step, c, end: true, plain: true }); }
         } else if (kind === 'bars' || kind === 'lollipop') {
           const xsArr = d.map(p => p[0]);
-          let band = cats ? pw / cats.length : xsArr.length > 1 ? Math.min(...xsArr.slice(1).map((x, i) => Math.abs(sx(x) - sx(xsArr[i])))) : pw / 8;
+          let band = cats ? pw / cats.length : xsArr.length > 1 ? low(xsArr.slice(1).map((x, i) => Math.abs(sx(x) - sx(xsArr[i])))) : pw / 8;
           const bw = Math.max(2, Math.min(band * (s.bw ?? .64), 64));
           d.forEach(p => { const cx = cats ? sx(p[0] + .5) : sx(p[0]), y0 = sy(Math.max(ydom[0], ys.log ? ydom[0] : 0)), y1 = clampY(sy(p[1]));
             if (kind === 'lollipop') { el('line', { x1: cx, x2: cx, y1: y0, y2: y1, stroke: c, 'stroke-width': 3, opacity: .9 }, gg); el('circle', { cx, cy: y1, r: Math.min(7, Math.max(4, bw / 3)), fill: c, stroke: L.colors.plate, 'stroke-width': 2 }, gg); }
@@ -1341,6 +1385,19 @@ table.t td.cur.now { color: var(--on) !important; }
             obstacles.push([x0, y1, x1, y0]); });
         } else if (kind === 'dots') {
           const many = d.length > 300, r = s.r || (many ? 4.5 : 8);
+          if (d.length > HUGE) {   // painted again only when the dots, the axes, the size or the colour changed
+            // a circle as the page would draw it: a class board's stylesheet gives its dots another edge
+            const t = el('circle', { r, fill: c, stroke: L.colors.plate, 'stroke-width': 1.2, opacity: s.opacity ?? .75 }, gg), cs = getComputedStyle(t), look = [cs.fill, cs.stroke, parseFloat(cs.strokeWidth) || 0, +cs.opacity]; t.remove();
+            const key = [m.l, m.t, pw, ph, xa, xb, ya, yb, r, ...look, L.scale, window.devicePixelRatio].join();
+            if (!s.cloud || s.cloud.key !== key || s.cloud.d !== d) {
+              const pts = d.map(p => [sx(p[0]), sy(p[1])]).filter(([x, y]) => !(x < m.l - 2 || x > m.l + pw + 2 || y < m.t - 2 || y > m.t + ph + 2)), e = Math.ceil(2 * (3 + r + look[2] / 2)) / 2;   // whole pixels of the picture, so it is not blurred
+              const box = [m.l - e, m.t - e, m.l + pw + e, m.t + ph + e];
+              const [x0, y0, x1, y1] = box, node = el('image', { href: cloud(pts, box, r, ...look), x: x0, y: y0, width: x1 - x0, height: y1 - y0, preserveAspectRatio: 'none', class: 'cloud' }), grid = cells(pts);
+              node.near = (cx, cy) => { const q = node.ownerSVGElement.getBoundingClientRect(), k = q.width / C.W; return grid.near((cx - q.left) / k, (cy - q.top) / k, r + 1); };
+              s.cloud = { key, d, grid, node }; }
+            gg.appendChild(s.cloud.node);   // the same element each time, so the browser keeps its decoded picture
+            clouds.push(s.cloud.grid);
+            return; }
           d.forEach(p => { const x = sx(p[0]), y = sy(p[1]); if (x < m.l - 2 || x > m.l + pw + 2 || y < m.t - 2 || y > m.t + ph + 2) return;
             el('circle', { cx: x, cy: y, r, fill: c, stroke: L.colors.plate, 'stroke-width': many ? 1.2 : 2.5, opacity: s.opacity ?? (many ? .75 : 1) }, gg); if (!many) obstacles.push([x - r, y - r, x + r, y + r]); else dense.push([x, y]); });
         }
@@ -1354,10 +1411,10 @@ table.t td.cur.now { color: var(--on) !important; }
       if (hasLegend && !vhead) placed.push([0, 0, legend.offsetWidth + 8, legH - 6]);
       const plotBox = [m.l - 4, m.t - legH - 4, m.l + pw + m.r, m.t + ph];
       labels.sort((a, b) => (b.end ? 1 : 0) - (a.end ? 1 : 0));
-      const hitSeg = (b) => segs.some(pts => pts.some((p, i) => i && segBox(pts[i - 1], p, b)));
+      const hitSeg = (b) => segs.some(pts => someSeg(pts, b, (p, q) => segBox(p, q, b)));
       const over2 = (a, b) => a[0] < b[2] && a[2] > b[0] && a[1] < b[3] && a[3] > b[1];
       const leadEnd = (ax, ay, [x0, y0, x1, y1]) => [Math.max(x0, Math.min(x1, ax)), ay < y0 ? y0 : ay > y1 ? y1 : (y0 + y1) / 2];   // where a leader meets its label
-      const cuts = (a, b, own) => segs.some(pts => pts !== own && pts.some((p, i) => i && crossSeg(a, b, pts[i - 1], p)));
+      const cuts = (a, b, own) => { const box = [Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[0], b[0]), Math.max(a[1], b[1])]; return segs.some(pts => pts !== own && someSeg(pts, box, (p, q) => crossSeg(a, b, p, q))); };
       labels.forEach(lb => {
         const text = L.plain(lb.text, scope), w = L.measure(text, 23, lb.strong ? 650 : 600) + (lb.plain ? 4 : 26), h = lb.plain ? 28 : 40, gap = lb.lead ? 26 : 12;
         let best = null, bestScore = Infinity;
@@ -1377,7 +1434,10 @@ table.t td.cur.now { color: var(--on) !important; }
             if (placed.some(p => over2(p, box))) score += 60;
             if (obstacles.some(o => over2(o, box))) score += 14;
             if (hitSeg(box)) score += 10;
-            if (dense.length) { let n = 0; for (const p of dense) if (p[0] > box[0] && p[0] < box[2] && p[1] > box[1] && p[1] < box[3]) n++; score += Math.min(16, n * .5); }
+            if (dense.length || clouds.length) { let n = 0;   // 32 dots under it cost the most a label can pay: no need to count on
+              for (const p of dense) if (p[0] > box[0] && p[0] < box[2] && p[1] > box[1] && p[1] < box[3] && ++n === 32) break;
+              for (const G of clouds) n = G(box, n);
+              score += Math.min(16, n * .5); }
             if (lb.lead && k !== 'c' && cuts([ax, ay], leadEnd(ax, ay, box), lb.own)) score += 8;
             if (score < bestScore) { bestScore = score; best = { box, k, ax, ay }; }
             if (score < 1) break;
@@ -1395,7 +1455,7 @@ table.t td.cur.now { color: var(--on) !important; }
       });
       C.segs = segs; C.placed = placed; C.W = W; C.H = H; C.plot = [m.l, m.t, m.l + pw, m.t + ph];
       // data table
-      table.innerHTML = dataTable(series, data, cats, xs, ys);
+      if (!C.tabled || data.some((d, i) => d !== C.tabled[i]) || !data.some(d => d.length > HUGE)) { table.innerHTML = dataTable(series, data, cats, xs, ys); C.tabled = data; }
       C.setStep(C.k);
       bindTip(scope);
       return true;
@@ -1497,13 +1557,109 @@ table.t td.cur.now { color: var(--on) !important; }
       .replace(/\\([A-Za-z]+)/g, (_, w) => GREEKU[w] ?? w).replace(/\\[,;!: ]/g, ' ').replace(/[{}]/g, '').replace(/\s+/g, ' ');
     return s.trim();
   };
-  L.renderTex = function (el, tex, display) {
-    if (window.katex) {
-      try { window.katex.render(tex, el, { displayMode: !!display, throwOnError: false, strict: 'ignore', trust: TRUST, output: 'html' }); return true; }
-      catch (e) { L.err('formula', `${e.message} in "${tex}"`); }
-    }
-    el.textContent = L.texPlain(tex); el.classList.add('tex-fallback'); return false;
+  // a formula as one line of plain text, for a page whose KaTeX is late or never comes: it must read right, not only look close.
+  // It walks the TeX brace by brace (texPlain, for names and labels, sees one level only): fractions keep their brackets, a matrix keeps its rows
+  const READ = { ...GREEKU, varepsilon: 'ε', eta: 'η', zeta: 'ζ', kappa: 'κ', xi: 'ξ', Gamma: 'Γ', Lambda: 'Λ', Theta: 'Θ', Psi: 'Ψ', int: '∫', partial: '∂', nabla: '∇', in: '∈', notin: '∉', leq: '≤', geq: '≥', neq: '≠', equiv: '≡', ll: '≪', gg: '≫',
+    propto: '∝', lt: '<', gt: '>', mid: '|', vert: '|', lvert: '|', rvert: '|', Vert: '‖', lVert: '‖', rVert: '‖', '|': '‖', leftarrow: '←', gets: '←', rightarrow: '→', mapsto: '↦', Rightarrow: '⇒', Leftrightarrow: '⇔', cdots: '…', vdots: '⋮', ddots: '⋱', div: '÷', mp: '∓', ast: '*', star: '⋆',
+    circ: '∘', odot: '⊙', oplus: '⊕', otimes: '⊗', top: 'ᵀ', intercal: 'ᵀ', prime: '′', ell: 'ℓ', langle: '⟨', rangle: '⟩', lfloor: '⌊', rfloor: '⌋', lceil: '⌈', rceil: '⌉', cup: '∪', cap: '∩', subset: '⊂', emptyset: '∅', forall: '∀', exists: '∃', perp: '⊥', checkmark: '✓', bullet: '•',
+    quad: '  ', qquad: '   ', ',': ' ', ';': ' ', ':': ' ', ' ': ' ', '!': '', '{': '{', '}': '}', '%': '%', '&': '&', '#': '#', '_': '_', $: '$', '\\': '; ' };
+  const MARKS = { bar: '\u0304', overline: '\u0304', hat: '\u0302', widehat: '\u0302', tilde: '\u0303', widetilde: '\u0303', vec: '\u20d7', dot: '\u0307', ddot: '\u0308' };
+  const DROP = /^(left|right|middle|[bB]igg?[lrm]?|displaystyle|textstyle|scriptstyle|scriptscriptstyle|limits|nolimits|hline|normalsize|small|large|Large|bf|rm|it|strut|allowbreak|nonumber)$/;
+  L.texRead = function (tex) {
+    const t = String(tex); let i = 0;
+    const space = () => { while (/\s/.test(t[i] || '')) i++; };
+    const raw = () => { space(); if (t[i] !== '{') return t[i++] || ''; const a = ++i; for (let d = 1; i < t.length; i++) { if (t[i] === '\\') i++; else if (t[i] === '{') d++; else if (t[i] === '}' && !--d) return t.slice(a, i++); } return t.slice(a); };
+    const arg = () => { space(); if (t[i] === '{') { i++; return run('}'); } return t[i] === '\\' ? command() : t[i++] || ''; };
+    // brackets are left out only round one symbol, one number, or what is bracketed already
+    const closed = (s, named = true) => { const m = (named ? /^(?:[\p{L}\p{M}]*|√)\(/u : /^√?\(/).exec(s);   // named: f(x) counts, though n(n-1) looks the same
+       if (!m) return /^\|[^|]*\|$/.test(s); let d = 0; for (let k = m[0].length - 1; k < s.length; k++) { if (s[k] === '(') d++; else if (s[k] === ')' && !--d) return k === s.length - 1; } return false; };
+    const one = s => /^(?:[\d.]+|\p{L}[\p{M}₀-₉ᵢⱼₖₙ⁰-⁹²³¹ⁿᵀ′]*)$/u.test(s) || closed(s);
+    const whole = s => /^[\p{L}\p{M}\p{N}.₋⁻ᵀ′%]*$/u.test(s) || closed(s) ? s : `(${s})`;
+    const script = (s, map, mark) => { s = s.trim(); return s === '*' || /^[ᵀ′]+$/.test(s) && mark === '^' ? s : [...s].every(c => map[c]) ? [...s].map(c => map[c]).join('') : mark + (/^[\p{L}\d]+$/u.test(s) ? s : `(${s})`); };
+    const FRAC = /^[dtc]?frac$/, wordAt = () => (/^\\([A-Za-z]*)/.exec(t.slice(i)) || [])[1] || '';
+    const command = () => { const m = /^\\([A-Za-z]+\*?|[\s\S]?)/.exec(t.slice(i)), w = m[1].replace(/(.)\*$/, '$1'); i += m[0].length;
+      if (FRAC.test(w)) { const a = arg().trim(), b = arg().trim(); return `${whole(a)}/${/\(/.test(b) ? closed(b, false) ? b : `(${b})` : one(b) ? b : `(${b})`}`; }
+      if (/^[dt]?binom$/.test(w)) { const a = arg(), b = arg(); return `C(${a}, ${b})`; }
+      if (w === 'sqrt') { space(); let n = ''; if (t[i] === '[') { const z = t.indexOf(']', i), e = z < 0 ? t.length : z; n = t.slice(i + 1, e); i = e + 1; } return `${n ? script(n, SUPC, '^') : ''}√(${arg().trim()})`; }
+      if (/^(htmlClass|htmlData|htmlId|htmlStyle|textcolor|colorbox|href)$/.test(w)) { raw(); return arg(); }
+      if (/^(color|hspace|vspace|label|tag|phantom|hphantom|vphantom|rule)$/.test(w)) { raw(); return ''; }
+      if (/^(mkern|mskip|kern|hskip|mspace)$/.test(w)) { const z = /^\s*\{?-?[\d.]+\s*[a-z]{2}\}?/.exec(t.slice(i)); if (z) i += z[0].length; return ''; }
+      if (/^(text|textbf|textit|textrm|mbox)$/.test(w)) return raw().replace(/\\(?=[%&#_$])/g, '');
+      if (MARKS[w]) { const a = arg().trim(), c = [...a]; return c.length === 1 ? a + MARKS[w] : c.length > 3 ? `${w}(${a})` : c.map(x => x + MARKS[w]).join(''); }
+      if (/^(over|under)set$|^stackrel$/.test(w)) { raw(); return arg(); }
+      if (w === 'begin') { const env = raw(); if (/^(array|alignedat)/.test(env)) raw(); const b = run('end').trim().replace(/;\s*$/, ''); return /^[pbBvV]matrix$|^cases$/.test(env) ? { p: '(', c: '{ ' }[env[0]] ? (env[0] === 'c' ? `{ ${b}` : `(${b})`) : /^[vV]/.test(env) ? `|${b}|` : `[${b}]` : b; }
+      if (DROP.test(w)) { if (/^(left|right)$/.test(w) && t[i] === '.') i++; return ''; }
+      if (w === '\\') { const z = /^\s*\[\s*-?[\d.]+\s*[a-z]{2}\s*\]/.exec(t.slice(i)); if (z) i += z[0].length; return '; '; }   // a row's end, with or without a gap size
+      if (/^b?mod$/.test(w)) return ' mod '; if (w === 'pmod') return ` (mod ${arg()})`; if (w === 'not') { const x = arg().trim(); return { '=': '≠', '∈': '∉' }[x] || `not ${x}`; }
+      if (Object.hasOwn(READ, w)) return /^(ln|log)$/.test(w) ? w + ' ' : READ[w];
+      const known = /^(mathrm|mathit|mathbf|mathbb|mathcal|mathsf|mathtt|operatorname|boldsymbol|bm|boxed|fbox|underline|underbrace|overbrace|cancel|mathop|mathbin|mathrel|mathord)$/.test(w); space();
+      return known ? (w === 'fbox' ? raw() : arg()) + (w === 'operatorname' && t[i] !== '(' ? ' ' : '') : w + ' '; };
+    // what stands side by side in TeX is told apart by its layout; on one line it needs a sign or a space: a fraction then a factor, a script then a letter
+    const run = stop => { let out = '', after = '', group = -1, word = false;   // word: the last piece was a word or a function's name, which no sign may follow
+      const add = g => { if (!g) return; if (after === 'f' && /^[\p{L}\p{N}(√[]/u.test(g)) out = out.replace(/\s+$/, '') + (/^[ΣΠ∫]/.test(g) ? ' ' : ' · '); else if (after === 's' && /^[\p{L}\p{N}√]/u.test(g)) out += ' '; if (g.trim()) { after = ''; word = false; } out += g; };
+      const apart = () => { const o = out.replace(/\s+$/, ''); if (word) { if (/\S$/.test(out)) out += ' '; return; } if (!/[\p{L}\p{M}\p{N})₀-₉⁰-⁹²³¹ⁿ]$/u.test(o)) return; out = o + (/[ΣΠ∫](?:[_^]\([^)]*\)|[₀-₉ᵢⱼₖₙ⁰-⁹²³¹ⁿ])*$/u.test(o) ? ' ' : ' · '); };
+      const put = g => { const frac = /\/(?:\([^)]*\)|[^\s)]+)$/.test(g) && !closed(g, false); if (frac && t[i] !== '^') apart(); const n = out.length; add(g); group = Math.max(n, out.length - g.length); if (frac) after = 'f'; };
+      while (i < t.length) { const c = t[i];
+        if (c === '}') { i++; if (stop === '}') return out; continue; }
+        if (c === '{') { i++; put(run('}')); continue; }
+        if (c === '^' || c === '_') { i++; out = out.replace(/\s+$/, ''); const g = group >= 0 ? out.slice(group) : '';
+          if (c === '^' && g && (!(g.includes('(') ? closed(g, false) : one(g)) || /[⁰-⁹²³¹ⁿᵀ′]$/.test(g))) out = `${out.slice(0, group)}(${g})`;
+          const x = script(arg(), c === '^' ? SUPC : SUBC, c); out += x; after = /^[\^_][^(]/.test(x) ? 's' : ''; group = -1; continue; }
+        if (c === '&') { i++; after = ''; group = -1; word = true; out = out.replace(/\s+$/, '') + (stop === 'end' ? '  ' : ' '); continue; }
+        if (c === '~' || /\s/.test(c)) { i++; if (!/\s$/.test(out)) out += ' '; continue; }
+        group = -1;
+        if (c === '\\') { if (stop === 'end' && /^\\end\s*\{/.test(t.slice(i))) { i += 4; raw(); return out; }
+          if (FRAC.test(wordAt())) { const fn = /(?:^|[^\p{L}])(?:ln|log|exp|min|max)[₀-₉]*\s*$/u.test(out), g = command(); after = '';
+            if (fn) out += `(${g})`; else { if (t[i] !== '^') apart(); group = out.length; out += g; after = 'f'; } continue; }
+          const w = wordAt(); if (/^html|^textcolor$/.test(w)) { put(command()); continue; }
+          const g = command(), kept = word; add(g); if (g && !g.trim()) { word = kept; continue; }   // a spacing command
+          word = /^(text|textrm|textbf|textit|mbox|operatorname|ln|log|exp|min|max|sin|cos|tan)$/.test(w); continue; }
+        add(c); i++; }
+      return out; };
+    return run('').replace(/ +([;,)\]])/g, '$1').replace(/([(\[]) +/g, '$1').replace(/ {3,}/g, '  ').trim();
   };
+  const renderTex = L.renderTex = function (el, tex, display) {
+    if (L.texIn()) {
+      try { window.katex.render(tex, el, { displayMode: !!display, throwOnError: false, strict: 'ignore', trust: TRUST, output: 'html' }); el.classList.remove('tex-fallback'); el._late = null; return true; }
+      catch (e) { L.err('formula', `${e.message} in "${tex}"`); }
+      el._late = null;   // KaTeX is in and refused it: a later file will not help
+    } else el._late = () => renderTex(el, tex, display);
+    try { el.textContent = L.texRead(tex); } catch (e) { el.textContent = tex; }   // a typo in a formula must not stop the page
+    el.classList.add('tex-fallback'); return false;
+  };
+
+  // ---------- the network: KaTeX and the web fonts come from it, the lesson does not, so the lesson never waits long for them ----------
+  // build.py's tags block nothing and report to VIZOS_NET. The page draws once all have landed or failed, or at NET_WAIT ms after it
+  // opened, whichever is first: long enough that a normal connection draws once, with its formulas. What lands later is taken in
+  // where the reader is. The check waits for all of them, since it measures formulas, but not for ever: a host that never answers is reported
+  const NET = window.VIZOS_NET || { want: [], got: {} }, NET_WAIT = 600, CHECK_WAIT = 10000, CHECK = new URLSearchParams(location.search).has('check');
+  const settled = () => NET.want.every(k => k in NET.got);
+  const texIn = () => !NET.want.includes('texcss') || NET.got.texcss === true;   // formulas without their stylesheet are unreadable
+  L.texIn = () => !!window.katex && texIn();
+  L.netWait = (more = () => null) => new Promise(done => {   // more: fonts the page asks for itself; asked at once (some are in the file), and again once the font list is in
+    const all = () => { if (settled()) { NET.on = null; Promise.resolve(more()).then(done, done); } };
+    NET.on = all; if (!settled()) Promise.resolve(more()).catch(() => 0); all();
+    setTimeout(done, Math.max(0, (CHECK ? CHECK_WAIT : NET_WAIT) - performance.now())); });
+  // after the first drawing: a formula shown as plain text turns into the real one, then `redraw` measures the page again
+  L.netLate = redraw => {
+    const take = () => { const wait = L.texIn() ? [...document.querySelectorAll('.tex-fallback')].filter(e => e._late) : [];
+      if (wait.length) L.keepPlace(() => { wait.forEach(e => e._late()); redraw(); }); };
+    if (CHECK && NET.got.texcss === false) L.err('formula', 'the KaTeX stylesheet did not load: formulas show as plain text');
+    if (CHECK && !settled()) L.err('network', `no answer in ${CHECK_WAIT / 1000} s for ${NET.want.filter(k => !(k in NET.got)).join(', ')}: this check did not see the page as it will look`);
+    NET.on = take; take(); };
+  // redraw without moving the reader: what they were reading stays at the same height in the window
+  L.keepPlace = fn => {
+    if (!(scrollY > 0)) return fn();
+    const line = innerHeight * .45, was = [], root = document.documentElement;
+    // a pinned figure stays put whatever moves around it, so it says nothing about the place: look beside it
+    const held = e => { for (; e && e !== root; e = e.parentElement) if (/sticky|fixed/.test(getComputedStyle(e).position)) return true; return false; };
+    const at = [.5, .25, .75, .1, .9].map(x => document.elementFromPoint(innerWidth * x, line)).filter(Boolean), from = at.find(e => !held(e)) || at[0];
+    for (let e = from; e && e !== document.body && e !== root; e = e.parentElement) was.push([e, e.getBoundingClientRect().top]);
+    root.style.overflowAnchor = 'none';   // the browser's own correction would add to this one
+    fn();
+    const hit = was.find(([e]) => e.isConnected && e.getClientRects().length);
+    if (hit) scrollBy({ top: hit[0].getBoundingClientRect().top - hit[1], behavior: 'instant' });
+    requestAnimationFrame(() => requestAnimationFrame(() => { root.style.overflowAnchor = ''; })); };
   // interpolate {{expr|fmt}} inside a string; inTex = numbers formatted for TeX
   const FMT = /^(\d+|s\d+|%\d*|e\d*|,|int)$/;
   const splitFmt = raw => { const k = raw.lastIndexOf('|'); if (k > 0 && FMT.test(raw.slice(k + 1).trim())) { const f = raw.slice(k + 1).trim(); return [raw.slice(0, k), /^\d+$/.test(f) ? +f : f]; } return [raw, undefined]; };
@@ -2281,7 +2437,7 @@ table.t td.cur.now { color: var(--on) !important; }
       }
       // too wide for its column: put the recipe under the table; still too wide: shrink the table to fit
       const o = document.body.classList.contains('port') ? 'port' : 'land';
-      if (R.orient !== o) { R.orient = o; body.classList.remove('stacked'); }
+      if (R.orient !== o || R.tex !== L.texIn()) { R.orient = o; R.tex = L.texIn(); body.classList.remove('stacked'); }   // measured with plain-text formulas: judge again
       const t = tw.querySelector('table'); t.style.zoom = '';
       const need = t.scrollWidth + 60, room = body.clientWidth - (body.classList.contains('stacked') ? 0 : rec.offsetWidth + 30);
       if (need > room && der.length) body.classList.add('stacked');
@@ -3014,11 +3170,13 @@ table.t td.cur.now { color: var(--on) !important; }
     build(deck); chromeBuild(); bindInput();
     L.ready = true;
     // the formula fonts arrive only when a formula first needs them: measure again once they have
-    if (document.fonts) document.fonts.addEventListener('loadingdone', () => { L.slides.forEach(sl => sl.laid = false); layoutCurrent(); });
+    const again = () => { L.slides.forEach(sl => sl.laid = false); layoutCurrent(); };
+    if (document.fonts) document.fonts.addEventListener('loadingdone', again);
     const m = /^#(\d+)(?:\.(\d+))?/.exec(location.hash);
     L.go(m ? +m[1] - 1 : 0, m && m[2] ? +m[2] : null);
+    L.netLate(again);
   }
-  const start = () => (document.fonts && document.fonts.ready ? Promise.race([document.fonts.ready, new Promise(r => setTimeout(r, 2500))]) : Promise.resolve()).then(boot).catch(e => { L.err('boot', e.message); console.error(e); });
+  const start = () => L.netWait().then(boot).catch(e => { L.err('boot', e.message); console.error(e); });
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();
   addEventListener('error', e => L.err('page', e.message));
 })();

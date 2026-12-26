@@ -136,7 +136,7 @@
     return out; };
   // all math on the page comes through here, the deck's matrix cards too
   const renderTex = L.renderTex;
-  L.renderTex = (el, tex, display) => { const ok = renderTex(el, paint(tex), display); const B = bookOf();
+  L.renderTex = (el, tex, display) => { const ok = renderTex(el, paint(tex), display); if (!ok && !L.texIn()) el._late = () => L.renderTex(el, tex, display); const B = bookOf();
     if (B) el.querySelectorAll('.sy').forEach(e => { const x = B.S[[...e.classList].find(c => c.startsWith('sy-')).slice(3)]; if (x) e.style.color = col(x.color); });
     if (B) el.querySelectorAll('.lt, .mt').forEach(tg => { const sym = B.S[termOf(tg)]; if (!sym || !sym.says) return;   // a formula's term, or \mat's brackets: one term with its card
       tg.classList.add('vt', 'says'); tg.tabIndex = 0; glow(tg, hue(sym.color)); tg.setAttribute('aria-description', L.plain(String(sym.says))); pauseButton(); });
@@ -193,7 +193,7 @@
   const keyOf = el => el.dataset && el.dataset.vk ? `vk:${el.dataset.vk}` : termOf(el) ? [...el.classList].find(k => /^(lt|mt)-/.test(k)) : `mk:${el.textContent}`;
   const sameAs = key => [...document.querySelectorAll('.vt')].filter(x => keyOf(x) === key);
   let where = null, sig = '', at = '', ticker = 0, focused = false, ring = null;
-  const sigOf = d => JSON.stringify([d.tex, d.name, d.value, d.shape, d.c, d.term, L.plain(String(d.says || ''), d.scope || {})]);
+  const sigOf = d => JSON.stringify([L.texIn(), d.tex, d.name, d.value, d.shape, d.c, d.term, L.plain(String(d.says || ''), d.scope || {})]);
   const tick = () => { if (!cur) { clearInterval(ticker); ticker = 0; return; }
     const was = pinned, wasF = focused;
     if (!cur.isConnected) { const el = where && sameAs(where.key)[where.i]; if (!el) { popHide(); return; }
@@ -1837,7 +1837,7 @@
     // a data dot wins inside its own radius: there the marks' hit areas let the pointer through to the chart's data pop-up
     const dotsWin = sv => { if (!sv || sv._dots) return; sv._dots = true;
       sv.addEventListener('pointermove', e => { const on = [...sv.querySelectorAll('g.mk:not(.mkm):not(.off) circle')].some(c => { const b = c.getBoundingClientRect();
-          return Math.hypot(e.clientX - (b.left + b.right) / 2, e.clientY - (b.top + b.bottom) / 2) <= b.width / 2 + 1; });
+          return Math.hypot(e.clientX - (b.left + b.right) / 2, e.clientY - (b.top + b.bottom) / 2) <= b.width / 2 + 1; }) || [...sv.querySelectorAll('g.mk:not(.mkm):not(.off) image.cloud')].some(img => img.near(e.clientX, e.clientY));
         sv.classList.toggle('ondot', on); }, true);
       sv.addEventListener('pointerleave', () => sv.classList.remove('ondot')); };
     const markHooks = spec => { const no = chartNo++, S = ctx.symbols || {}, xs = spec.x || {}, ys = spec.y || {};
