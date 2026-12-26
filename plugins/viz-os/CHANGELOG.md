@@ -1,5 +1,14 @@
 # Changelog
 
+## 5.2.0 (2026-12-26)
+
+Pages open and respond faster. Nothing that built with 5.1 needs a change.
+
+- Charts with thousands of points no longer lag: with 60,000 dots a slider move takes one frame instead of about 0.4 s, and a chart of 150,000 dots now draws. Charts of up to 2,000 dots are drawn as before.
+- A page no longer stays blank while the font or formula host is slow or silent. It waits 0.6 s at most, shows formulas as plain text until KaTeX arrives, then turns them real in place.
+- `check.py` waits for the page instead of a fixed time: about three times faster on lessons and decks, with the same findings. It reports a host or font that never answers.
+- A sketch page does about half the drawing work when it opens.
+
 ## 5.1.0 (2026-11-15)
 
 Some 5.0 lessons no longer build. A lesson of 8 scenes or more needs a picture or figure on every scene after the opening, and at least one drawn `picture:`. A `compare` is a plain pair: `tone`, `verdict` and `visual` are rejected. The example decks, lessons and sketch page build with 0 errors.
