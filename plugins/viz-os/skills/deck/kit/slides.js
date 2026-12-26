@@ -25,13 +25,55 @@
       .replace(/\\([A-Za-z]+)/g, (_, w) => GREEKU[w] ?? w).replace(/\\[,;!: ]/g, ' ').replace(/[{}]/g, '').replace(/\s+/g, ' ');
     return s.trim();
   };
+  // a formula as one line of plain text, for a page whose KaTeX is late or never comes: it must read right, not only look close.
+  // It walks the TeX brace by brace (texPlain, for names and labels, sees one level only): fractions keep their brackets, a matrix keeps its rows
+  const READ = { ...GREEKU, varepsilon: 'ε', eta: 'η', zeta: 'ζ', kappa: 'κ', xi: 'ξ', Gamma: 'Γ', Lambda: 'Λ', Theta: 'Θ', Psi: 'Ψ', int: '∫', partial: '∂', nabla: '∇', in: '∈', notin: '∉', leq: '≤', geq: '≥', neq: '≠', equiv: '≡', ll: '≪', gg: '≫',
+    propto: '∝', mid: '|', vert: '|', lvert: '|', rvert: '|', Vert: '‖', lVert: '‖', rVert: '‖', '|': '‖', leftarrow: '←', gets: '←', rightarrow: '→', mapsto: '↦', Rightarrow: '⇒', Leftrightarrow: '⇔', cdots: '…', vdots: '⋮', ddots: '⋱', div: '÷', mp: '∓', ast: '*', star: '⋆',
+    circ: '∘', odot: '⊙', oplus: '⊕', otimes: '⊗', top: 'ᵀ', intercal: 'ᵀ', prime: '′', ell: 'ℓ', langle: '⟨', rangle: '⟩', lfloor: '⌊', rfloor: '⌋', lceil: '⌈', rceil: '⌉', cup: '∪', cap: '∩', subset: '⊂', emptyset: '∅', forall: '∀', exists: '∃', perp: '⊥', checkmark: '✓', bullet: '•',
+    quad: '  ', qquad: '   ', ',': ' ', ';': ' ', ':': ' ', ' ': ' ', '!': '', '{': '{', '}': '}', '%': '%', '&': '&', '#': '#', '_': '_', $: '$', '\\': '; ' };
+  const MARKS = { bar: '\u0304', overline: '\u0304', hat: '\u0302', widehat: '\u0302', tilde: '\u0303', widetilde: '\u0303', vec: '\u20d7', dot: '\u0307', ddot: '\u0308' };
+  const DROP = /^(left|right|middle|[bB]igg?[lrm]?|displaystyle|textstyle|scriptstyle|scriptscriptstyle|limits|nolimits|hline|normalsize|small|large|Large|bf|rm|it|strut|allowbreak|nonumber)$/;
+  L.texRead = function (tex) {
+    const t = String(tex); let i = 0;
+    const space = () => { while (/\s/.test(t[i] || '')) i++; };
+    const raw = () => { space(); if (t[i] !== '{') return t[i++] || ''; const a = ++i; for (let d = 1; i < t.length; i++) { if (t[i] === '\\') i++; else if (t[i] === '{') d++; else if (t[i] === '}' && !--d) return t.slice(a, i++); } return t.slice(a); };
+    const arg = () => { space(); if (t[i] === '{') { i++; return run('}'); } return t[i] === '\\' ? command() : t[i++] || ''; };
+    const whole = s => /^[^\s+\-−=,;/·×]*$/.test(s) || /^\([^()]*\)$/.test(s) ? s : `(${s})`;   // brackets only where leaving them out would change the sum
+    const script = (s, map, mark) => { s = s.trim(); return s === '*' || /^[ᵀ′]+$/.test(s) && mark === '^' ? s : [...s].every(c => map[c]) ? [...s].map(c => map[c]).join('') : mark + (/^[\p{L}\p{N}]+$/u.test(s) ? s : `(${s})`); };
+    const command = () => { const m = /^\\([A-Za-z]+\*?|[\s\S]?)/.exec(t.slice(i)), w = m[1].replace(/(.)\*$/, '$1'); i += m[0].length;
+      if (/^[dtc]?frac$/.test(w)) { const a = arg().trim(), b = arg().trim(); return `${whole(a)}/${/^([\d.]+|√?\([^()]*\)|\p{L}[\p{M}₀-₉ᵢⱼₖₙ⁰-⁹²³¹ⁿᵀ′]*)$/u.test(b) ? b : `(${b})`}`; }
+      if (/^[dt]?binom$/.test(w)) { const a = arg(), b = arg(); return `C(${a}, ${b})`; }
+      if (w === 'sqrt') { space(); let n = ''; if (t[i] === '[') { n = t.slice(i + 1, t.indexOf(']', i)); i = t.indexOf(']', i) + 1; } return `${n ? script(n, SUPC, '^') : ''}√(${arg().trim()})`; }
+      if (/^(htmlClass|htmlData|htmlId|htmlStyle|textcolor|colorbox|href)$/.test(w)) { raw(); return arg(); }
+      if (/^(color|hspace|vspace|label|tag|phantom|hphantom|vphantom|rule)$/.test(w)) { raw(); return ''; }
+      if (/^(mkern|mskip|kern|hskip|mspace)$/.test(w)) { const z = /^\s*\{?-?[\d.]+\s*[a-z]{2}\}?/.exec(t.slice(i)); if (z) i += z[0].length; return ''; }
+      if (/^(text|textbf|textit|textrm|mbox)$/.test(w)) return raw().replace(/\\(?=[%&#_$])/g, '');
+      if (MARKS[w]) { const a = arg().trim(), c = [...a]; return c.length === 1 ? a + MARKS[w] : c.length > 3 ? `${w}(${a})` : c.map(x => x + MARKS[w]).join(''); }
+      if (/^(over|under)set$|^stackrel$/.test(w)) { raw(); return arg(); }
+      if (w === 'begin') { const env = raw(); if (/^(array|alignedat)/.test(env)) raw(); const b = run('end').trim().replace(/;\s*$/, ''); return /^[pbBvV]matrix$|^cases$/.test(env) ? { p: '(', c: '{ ' }[env[0]] ? (env[0] === 'c' ? `{ ${b}` : `(${b})`) : /^[vV]/.test(env) ? `|${b}|` : `[${b}]` : b; }
+      if (DROP.test(w)) { if (/^(left|right)$/.test(w) && t[i] === '.') i++; return ''; }
+      if (w in READ) return /^(ln|log)$/.test(w) ? w + ' ' : READ[w];
+      const known = /^(mathrm|mathit|mathbf|mathbb|mathcal|mathsf|mathtt|operatorname|boldsymbol|bm|boxed|fbox|underline|underbrace|overbrace|cancel|mathop|mathbin|mathrel|mathord)$/.test(w); space();
+      return known ? (w === 'fbox' ? raw() : arg()) + (w === 'operatorname' && t[i] !== '(' ? ' ' : '') : w + ' '; };
+    const run = stop => { let out = '';
+      while (i < t.length) { const c = t[i];
+        if (c === '}') { i++; if (stop === '}') return out; continue; }
+        if (c === '{') { i++; out += run('}'); continue; }
+        if (c === '\\') { if (stop === 'end' && /^\\end\s*\{/.test(t.slice(i))) { i += 4; raw(); return out; } out += command(); continue; }
+        if (c === '^' || c === '_') { i++; out = out.replace(/\s+$/, '') + script(arg(), c === '^' ? SUPC : SUBC, c) + (/\s$/.test(out) ? ' ' : ''); continue; }
+        if (c === '&') { i++; out = out.replace(/\s+$/, '') + (stop === 'end' ? '  ' : ' '); continue; }
+        if (c === '~' || /\s/.test(c)) { i++; if (!/\s$/.test(out)) out += ' '; continue; }
+        out += c; i++; }
+      return out; };
+    return run('').replace(/ +([;,)\]])/g, '$1').replace(/([(\[]) +/g, '$1').replace(/ {3,}/g, '  ').trim();
+  };
   const renderTex = L.renderTex = function (el, tex, display) {
     if (L.texIn()) {
       try { window.katex.render(tex, el, { displayMode: !!display, throwOnError: false, strict: 'ignore', trust: TRUST, output: 'html' }); el.classList.remove('tex-fallback'); el._late = null; return true; }
       catch (e) { L.err('formula', `${e.message} in "${tex}"`); }
       el._late = null;   // KaTeX is in and refused it: a later file will not help
     } else el._late = () => renderTex(el, tex, display);
-    el.textContent = L.texPlain(tex); el.classList.add('tex-fallback'); return false;
+    el.textContent = L.texRead(tex); el.classList.add('tex-fallback'); return false;
   };
 
   // ---------- the network: KaTeX and the web fonts come from it, the lesson does not, so the lesson never waits long for them ----------
@@ -843,7 +885,7 @@
       }
       // too wide for its column: put the recipe under the table; still too wide: shrink the table to fit
       const o = document.body.classList.contains('port') ? 'port' : 'land';
-      if (R.orient !== o) { R.orient = o; body.classList.remove('stacked'); }
+      if (R.orient !== o || R.tex !== L.texIn()) { R.orient = o; R.tex = L.texIn(); body.classList.remove('stacked'); }   // measured with plain-text formulas: judge again
       const t = tw.querySelector('table'); t.style.zoom = '';
       const need = t.scrollWidth + 60, room = body.clientWidth - (body.classList.contains('stacked') ? 0 : rec.offsetWidth + 30);
       if (need > room && der.length) body.classList.add('stacked');

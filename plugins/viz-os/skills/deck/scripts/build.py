@@ -14,20 +14,25 @@ from pathlib import Path
 KIT = Path(__file__).resolve().parent.parent / "kit"
 KIT_JS = ["core.js", "chart.js", "slides.js", "ops.js", "deck.js"]
 KATEX_V = "0.16.11"
-# Nothing from the network may hold the page: a stylesheet is fetched as a preload (which blocks no drawing or printing) and turns on when it lands,
-# the script is `async`, and each tells the page when it lands or fails. The kit waits for them a moment only (slides.js, L.netWait)
-NET = ("<script>window.VIZOS_NET={want:[],got:{},on:null};function vzNet(k,ok){const N=window.VIZOS_NET;N.got[k]=ok;k==='texjs'&&N.font&&N.font();N.on&&N.on()}"
-       "function vzFont(l){const N=window.VIZOS_NET,go=()=>{if(l.rel==='stylesheet')return;l.onload=()=>vzNet('fonts',true);l.rel='stylesheet'};"
-       "if(!N.want.includes('texjs')||'texjs' in N.got)go();else{N.font=go;setTimeout(go,4000)}}</script>")
-# The web fonts turn on after the KaTeX script (or 4 s on): their files are large, and on a slow line they would hold the formulas back
-def net_css(key, href, on=None):
+# Nothing from the network may hold the page: a stylesheet is fetched as a preload (which blocks no drawing or printing), the script is `async`,
+# and each tells the page when it is in or has failed. The kit waits for them a moment only (slides.js, L.netWait).
+# The stylesheets turn on once the KaTeX script is in (or 4 s on): they start font files, which on a slow line would hold the script back
+NET = ("<script>window.VIZOS_NET={want:[],got:{},held:[],on:null};"
+       "function vzNet(k,ok){const N=window.VIZOS_NET;N.got[k]=ok;if(k==='texjs')N.held.splice(0).forEach(f=>f());N.on&&N.on()}"
+       "function vzSheet(l,k){const N=window.VIZOS_NET,go=()=>{if(l.rel==='stylesheet')return;l.onload=()=>vzNet(k,true);l.rel='stylesheet'};"
+       "if(!N.want.includes('texjs')||'texjs' in N.got)go();else{N.held.push(go);setTimeout(go,4000)}}</script>")
+
+
+def net_css(key, href):
     return (f'<script>VIZOS_NET.want.push("{key}")</script><link rel="preload" as="style" href="{href}" '
-            f"""onload="{on or f"this.onload=()=>vzNet('{key}',true);this.rel='stylesheet'"}" onerror="vzNet('{key}',false)">""")
+            f"""onload="vzSheet(this,'{key}')" onerror="vzNet('{key}',false)">""")
+
+
 KATEX_CDN = (net_css("texcss", f"https://cdnjs.cloudflare.com/ajax/libs/KaTeX/{KATEX_V}/katex.min.css")
-             + f'<script>VIZOS_NET.want.push("texjs")</script><script async fetchpriority="high" src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/{KATEX_V}/katex.min.js" '
+             + f'<script>VIZOS_NET.want.push("texjs")</script><script async src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/{KATEX_V}/katex.min.js" '
              f"""onload="vzNet('texjs',true)" onerror="vzNet('texjs',false)"></script>""")
 FONTS = (NET + '<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>'
-         + net_css("fonts", "https://fonts.googleapis.com/css2?family=Inter:wght@400..900&family=JetBrains+Mono:wght@500;700&display=swap", "vzFont(this)"))
+         + net_css("fonts", "https://fonts.googleapis.com/css2?family=Inter:wght@400..900&family=JetBrains+Mono:wght@500;700&display=swap"))
 
 # why: one line on what the slide is for (shown under the title); notation: extra symbols to explain, or false
 COMMON = {"type", "title", "lead", "eyebrow", "chapter", "introduces", "uses", "more", "derive", "controls", "id", "notes", "why", "notation"}

@@ -136,7 +136,7 @@
     return out; };
   // all math on the page comes through here, the deck's matrix cards too
   const renderTex = L.renderTex;
-  L.renderTex = (el, tex, display) => { const ok = renderTex(el, paint(tex), display); if (!ok) el._late = () => L.renderTex(el, tex, display); const B = bookOf();
+  L.renderTex = (el, tex, display) => { const ok = renderTex(el, paint(tex), display); if (!ok && !L.texIn()) el._late = () => L.renderTex(el, tex, display); const B = bookOf();
     if (B) el.querySelectorAll('.sy').forEach(e => { const x = B.S[[...e.classList].find(c => c.startsWith('sy-')).slice(3)]; if (x) e.style.color = col(x.color); });
     if (B) el.querySelectorAll('.lt, .mt').forEach(tg => { const sym = B.S[termOf(tg)]; if (!sym || !sym.says) return;   // a formula's term, or \mat's brackets: one term with its card
       tg.classList.add('vt', 'says'); tg.tabIndex = 0; glow(tg, hue(sym.color)); tg.setAttribute('aria-description', L.plain(String(sym.says))); pauseButton(); });
