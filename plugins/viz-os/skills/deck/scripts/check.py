@@ -88,7 +88,7 @@ QUICK_FRAMES = """(() => { const raf = window.requestAnimationFrame.bind(window)
   window.requestAnimationFrame = f => { const x = { id: ++id, f }; q.push(x); if (q.length === 1) { if (left > 0) { left--; ch.port2.postMessage(0); } else raf(run); } return x.id; };
   window.cancelAnimationFrame = n => q.forEach(x => { if (x.id === n) x.off = true; });
   window.__still = () => { left = %d; };
-  window.__frame = () => new Promise(r => { const t = setTimeout(r, 250); raf(() => { clearTimeout(t); r(); }); }); })()""" % (RUN, RUN)
+  window.__frame = () => new Promise(r => { const t = setTimeout(r, document.hidden ? 250 : 2000); raf(() => { clearTimeout(t); r(); }); }); })()""" % (RUN, RUN)
 # Wait for the page itself, not for a fixed time: FRAMES frames in a row in which no layout is queued, the fonts and the slide's
 # pictures are in, no animation runs and the slide has not moved. A frame later than 250 ms (a busy machine) starts the count again; in a hidden window it counts.
 # Before the wait ends the browser draws one real frame, so what a scroll or a resize sets off has run too.
@@ -98,7 +98,7 @@ STILL = """async ([frames, moving]) => {
   window.__still && window.__still();
   const t0 = performance.now(); let good = 0, was = '', drawn = !window.__frame;
   while (good < frames || !drawn) {
-    if (performance.now() - t0 > 6000) return false;
+    if (performance.now() - t0 > (window.__late ? 500 : 6000)) { window.__late = true; return false; }   // one full wait for a font that never comes, not one per step
     if (good >= frames) { await window.__frame(); drawn = true; good = 1; }   // the browser's own frame: scroll events and observers run there, and may ask for more
     if (!await frame()) { good = 0; continue; }
     const V = window.VizOS, n = V && V.slides[V.i] && V.slides[V.i].r.node, r = n && n.getBoundingClientRect(), at = r ? [r.x, r.y, r.width, r.height, V.slides[V.i].zoom].join() : '';
@@ -106,13 +106,13 @@ STILL = """async ([frames, moving]) => {
       && (moving || at === was && !document.getAnimations().some(a => a.playState === 'running' && a.effect && a.effect.getComputedTiming().endTime !== Infinity));
     was = at; good = ok ? good + 1 : 0;
   }
-  return true; }"""
+  window.__late = false; return true; }"""
 
 
 def settle(page, frames=FRAMES, moving=False):
     """Wait until the deck has finished laying out the current slide (labels, fit, redraw).
     A font that finishes loading (KaTeX loads its fonts per glyph style) starts a fresh layout, so the wait asks for
-    several still frames in a row. moving=True: do not wait for animations to end (the viewer's pass)."""
+    several still frames in a row. It gives up after 6 s (then 0.5 s, until the page is still again) and the check goes on. moving=True: do not wait for animations to end (the viewer's pass)."""
     page.evaluate(STILL, [frames, moving])
 
 
@@ -307,7 +307,7 @@ def check_deck(br, deck, out, args, report):
     console = []
     page.on("console", lambda m: console.append(m.text) if m.type == "error" else None)
     page.on("pageerror", lambda e: console.append(str(e)))
-    page.goto(deck.as_uri() + "?check")
+    page.goto(deck.as_uri() + "?check", wait_until="commit")   # not `load`: a silent font or KaTeX host would hold that back; VizOS.ready below is the sign
     try:
         page.wait_for_function("window.VizOS && VizOS.ready === true", timeout=20000)
     except Exception:
@@ -385,9 +385,10 @@ def check_deck(br, deck, out, args, report):
                 report.append((i + 1, f"pop-up cards: {found - done if found <= CARD_MAX else min(found, CARD_MAX) - done} of the slide's terms opened no card to measure"))
     # a viewer has animations on: each slide must fit the same way it did here
     live = ctx.new_page()
-    live.goto(deck.as_uri())
+    live.goto(deck.as_uri(), wait_until="commit")
     try:
         live.wait_for_function("window.VizOS && VizOS.ready === true", timeout=20000)
+        live.wait_for_function("!window.VIZOS_NET || VIZOS_NET.want.every(k => k in VIZOS_NET.got) || performance.now() > 10000")   # a page that draws before its formulas are in: measure it with them
         for i, z in zooms.items():
             live.evaluate(f"VizOS.go({i},-1)")
             if info["slides"][i]["predict"]:
