@@ -153,7 +153,8 @@
       const fresh = !sl.S || Math.abs(sl.S.h - r.height * mmPerPx) > .3 || Math.abs(sl.S.w - r.width * mmPerPx) > .3;
       if (fresh) { sl.S = paintBase(sl); drawLink(sl); }
       paintFigures(sl, sl.S);
-      sl.drawn = true; if (fresh) sl.at = lay(sl);   // a redraw on the old base may have moved its tag: the next late font repaints it
+      sl.drawn = true; if (io) io.unobserve(sl.r.node);   // or a later observe() of the same sheet would report nothing
+      if (fresh) sl.at = lay(sl);   // a redraw on the old base may have moved its tag: the next late font repaints it
     } catch (e) { sl.failed = e.message; L.err(`sheet ${sl.ctx.index + 1}`, 'drawing failed: ' + e.message); console.error(e); }
     finally { sl.drawing = false; L.busy--; }
   }
@@ -201,9 +202,10 @@
       L.fill(r.node, scope);
     });
   }
+  let io;
   function drawNear() {
     if (!('IntersectionObserver' in window)) { L.slides.forEach(draw); return; }
-    const io = new IntersectionObserver(es => es.forEach(e => { if (e.isIntersecting) { const sl = L.slides[+e.target.dataset.i]; io.unobserve(e.target); requestAnimationFrame(() => draw(sl)); } }), { rootMargin: '100% 0px' });
+    io = new IntersectionObserver(es => es.forEach(e => { if (e.isIntersecting) { const sl = L.slides[+e.target.dataset.i]; io.unobserve(e.target); requestAnimationFrame(() => { if (!sl.drawn) draw(sl); }); } }), { rootMargin: '100% 0px' });
     L.slides.forEach(sl => io.observe(sl.r.node));
   }
   const place = sl => { const b = sl.r.gap && sl.r.gap.querySelector('.branch'); if (b) { const side = sl.thread.inSide; b.classList.toggle('right', side === 'R'); sl.r.gap.style.height = (b.offsetHeight + 96) + 'px'; } };
@@ -254,10 +256,12 @@
     relayout();
     if (CHECK) L.slides.forEach(draw); else drawNear();
     L.ready = true;
-    const again = () => { relayout(); L.slides.forEach(sl => { if (sl.drawn && sl.at !== lay(sl)) { sl.S = null; draw(sl); } }); };   // painting a sheet is the page's big cost: only where the new letters moved something
+    const near = sl => { const r = sl.r.node.getBoundingClientRect(); return r.bottom >= -innerHeight && r.top <= innerHeight * 2; };
+    const repaint = sl => { sl.S = null; if (!io || near(sl)) draw(sl); else { sl.drawn = false; io.observe(sl.r.node); } };   // paint near sheets now; far ones wait for the observer
+    const again = () => { relayout(); L.slides.forEach(sl => { if (sl.drawn && sl.at !== lay(sl)) repaint(sl); }); };   // painting a sheet is the page's big cost: only where the new letters moved something
     if (document.fonts) document.fonts.addEventListener('loadingdone', () => L.keepPlace(again));
     L.netLate(again);
-    let t, wide = innerWidth; addEventListener('resize', () => { if (innerWidth === wide) return; wide = innerWidth; clearTimeout(t); t = setTimeout(() => { relayout(); L.slides.forEach(sl => { if (sl.drawn) { sl.S = null; draw(sl); } }); }, 150); });
+    let t, wide = innerWidth; addEventListener('resize', () => { if (innerWidth === wide) return; wide = innerWidth; clearTimeout(t); t = setTimeout(() => { relayout(); L.slides.forEach(sl => { if (sl.drawn || sl.failed) repaint(sl); }); }, 150); });
     addEventListener('beforeprint', () => { document.querySelectorAll('details').forEach(d => d.open = true); relayout(); L.slides.forEach(draw); });
     const m = /^#(\d+)/.exec(location.hash); if (m) L.go(+m[1] - 1);
   }

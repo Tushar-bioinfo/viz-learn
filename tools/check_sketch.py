@@ -11,7 +11,7 @@ Each tools/sketch-cases/<name>.yaml says what it expects in "# expect:" lines at
 A case with a "# base: NAME" line holds only `sheets`, `data`, `derive` and the series keys: they join that full page, after
 its first sheet, so a rule can be tested on one sheet without repeating the whole page.
 The browser check runs only when the build output alone cannot settle the case.
-A full run adds four tests: recall cards open a page, anchors turn with a part, a bare copy of the plugin builds the same
+A full run adds more tests: recall cards open a page, anchors turn with a part, a width change repaints the sheets near the window, a bare copy of the plugin builds the same
 bytes, and a copy with no `class` beside `sketch` says so.
 Prints a line per failure and the counts; exit 0 when all pass.
 """
@@ -147,12 +147,49 @@ def powers():
     return re.search(r"\(\S*3\.8\)\^", in_browser("negative-power", read)) is not None
 
 
+def width_change():
+    """A page read to its end, then made narrower: far sheets wait, and each is painted at the new width by the time it is in view."""
+    from playwright.sync_api import sync_playwright
+    page = PLUGIN / "skills/sketch/examples/pca-what/page.yaml"
+    html = OUT / "width-change.html"
+    subprocess.run([sys.executable, SKETCH, page, "-o", html, "--quiet"], capture_output=True)
+    drawn = "VizOS.slides.filter(s => s.drawn).length"
+    off = """() => VizOS.slides.filter(s => { const r = s.r.sheet.getBoundingClientRect(), a = s.r.art; return r.bottom > 0 && r.top < innerHeight && (!s.drawn || Math.abs(r.width / r.height - a.width / a.height) > .01); }).length"""
+
+    def walk(pg):
+        bad = 0
+        for y in range(0, pg.evaluate("document.documentElement.scrollHeight"), 450):
+            pg.evaluate(f"scrollTo(0, {y})")
+            pg.wait_for_timeout(50)
+            try:
+                pg.wait_for_function(f"({off})() === 0", timeout=5000)
+            except Exception:
+                bad += 1
+        return bad
+    with sync_playwright() as p:
+        b = _vizos_check.launch(p)
+        pg = b.new_page(viewport={"width": 1440, "height": 900})
+        pg.goto(html.as_uri())   # as a reader: ?check draws every sheet at once
+        pg.wait_for_function("window.VizOS && VizOS.ready", timeout=30000)
+        walk(pg)
+        total = pg.evaluate("VizOS.slides.length")
+        read = pg.evaluate(drawn)
+        pg.set_viewport_size({"width": 1200, "height": 900})
+        pg.wait_for_timeout(1500)
+        left = pg.evaluate(drawn)
+        bad = walk(pg)
+        out = read == total and left < total and bad == 0 and pg.evaluate(drawn) == total and not pg.evaluate("VizOS.errors")
+        b.close()
+    return out
+
+
 def tests():
     yield "recall from a page opens with its card", recall_opens("recall-page", "What did the first page follow?")
     yield "recall from a lesson opens with its card", recall_opens("recall-lesson", "What did the first lesson follow?")
     off = anchors_turn()
     yield f"anchors turn with their part{' (off: ' + ', '.join(off) + ')' if off else ''}", not off
     yield "a negative number keeps its brackets under a power", powers()
+    yield "a width change repaints near sheets now and the rest as they come near", width_change()
     same, named = bare_copy()
     yield "a bare copy of the plugin builds the PCA page to the same bytes", same
     yield "a copy with no class skill says so", named
