@@ -1152,32 +1152,39 @@ table.t td.cur.now { color: var(--on) !important; }
     if (Array.isArray(X)) {
       const was = s.was; if (was && was.X === X && was.Y === Y) return was.pts;   // a slider that moved something else: the same list, not a copy
       const pts = X.map((x, i) => [x, Array.isArray(Y) ? Y[i] : Y]).filter(p => p[1] != null && !Number.isNaN(p[1]));
-      if (pts.length > HUGE) s.was = { X, Y, pts };
-      return pts; }
+      if (pts.length <= HUGE) return pts;
+      // worked out again, as in y: '-log10(p)', but with the same values: still the same list
+      const same = was && was.pts.length === pts.length && pts.every((p, i) => p[0] === was.pts[i][0] && p[1] === was.pts[i][1]);
+      s.was = { X, Y, pts: same ? was.pts : pts };
+      return s.was.pts; }
     if (Array.isArray(Y)) return Y.map((y, i) => [i, y]);
     return [];
   }
 
   // Math.min(...list) fails on a long list (each item becomes an argument)
-  const low = a => { let m = Infinity; for (const v of a) { if (!(v >= m)) m = v; if (m !== m) return NaN; } return m; };
-  const high = a => { let m = -Infinity; for (const v of a) { if (!(v <= m)) m = v; if (m !== m) return NaN; } return m; };
+  const low = a => { let m = Infinity; for (let v of a) { v = +v; if (!(v >= m)) m = v; if (m !== m) return NaN; } return m; };
+  const high = a => { let m = -Infinity; for (let v of a) { v = +v; if (!(v <= m)) m = v; if (m !== m) return NaN; } return m; };
   // more dots than this (a whole genome) are painted once into a picture; below it each dot is its own circle, as always
   const HUGE = 2000;
-  // counts the dots inside a box, up to 32, looking only at the cells the box touches
+  // counts the dots inside a box, up to 32, looking only at the cells the box touches; near(x, y, r): is a dot under the pointer
   function cells(pts, size = 24) {
     const at = new Map(), id = (i, j) => i * 100003 + j;
     for (const p of pts) { const q = id(Math.floor(p[0] / size), Math.floor(p[1] / size)), a = at.get(q); if (a) a.push(p); else at.set(q, [p]); }
-    return (b, n) => { for (let i = Math.floor(b[0] / size); i <= Math.floor(b[2] / size) && n < 32; i++) for (let j = Math.floor(b[1] / size); j <= Math.floor(b[3] / size) && n < 32; j++)
+    const count = (b, n) => { for (let i = Math.floor(b[0] / size); i <= Math.floor(b[2] / size) && n < 32; i++) for (let j = Math.floor(b[1] / size); j <= Math.floor(b[3] / size) && n < 32; j++)
       for (const p of at.get(id(i, j)) || []) if (p[0] > b[0] && p[0] < b[2] && p[1] > b[1] && p[1] < b[3] && ++n === 32) break;
       return Math.min(n, 32); };
+    count.near = (x, y, r) => { for (let i = Math.floor((x - r) / size); i <= Math.floor((x + r) / size); i++) for (let j = Math.floor((y - r) / size); j <= Math.floor((y + r) / size); j++)
+      if ((at.get(id(i, j)) || []).some(p => Math.hypot(p[0] - x, p[1] - y) <= r)) return true;
+      return false; };
+    return count;
   }
   // the same dots as the circles: a disc in the colour with a ring over its edge, the two sharing one opacity
   function cloud(pts, box, r, c, ring, sw, alpha) {
-    const k = Math.min(3, Math.max(2, (window.devicePixelRatio || 1) * (L.scale || 1))), cv = document.createElement('canvas'), [x0, y0, x1, y1] = box, T = 2 * Math.PI;
+    const k = Math.min(3, Math.max(2, (window.devicePixelRatio || 1) * (L.scale || 1))), cv = document.createElement('canvas'), [x0, y0, x1, y1] = box, T = 2 * Math.PI, inner = Math.max(0, r - sw / 2);
     cv.width = Math.ceil((x1 - x0) * k); cv.height = Math.ceil((y1 - y0) * k);
     const q = cv.getContext('2d'); q.scale(k, k); q.translate(-x0, -y0); q.globalAlpha = alpha;
-    for (const [x, y] of pts) { q.fillStyle = c; q.beginPath(); q.arc(x, y, r - sw / 2, 0, T); q.fill();
-      q.fillStyle = ring; q.beginPath(); q.arc(x, y, r + sw / 2, 0, T); q.arc(x, y, r - sw / 2, 0, T, true); q.fill(); }
+    for (const [x, y] of pts) { q.fillStyle = c; q.beginPath(); q.arc(x, y, inner, 0, T); q.fill();
+      q.fillStyle = ring; q.beginPath(); q.arc(x, y, r + sw / 2, 0, T); q.arc(x, y, inner, 0, T, true); q.fill(); }
     return cv.toDataURL();
   }
 
@@ -1370,13 +1377,16 @@ table.t td.cur.now { color: var(--on) !important; }
         } else if (kind === 'dots') {
           const many = d.length > 300, r = s.r || (many ? 4.5 : 8);
           if (d.length > HUGE) {   // painted again only when the dots, the axes, the size or the colour changed
-            const key = [m.l, m.t, pw, ph, xa, xb, ya, yb, r, c, s.opacity, L.colors.plate, L.scale, window.devicePixelRatio].join();
+            // a circle as the page would draw it: a class board's stylesheet gives its dots another edge
+            const t = el('circle', { r, fill: c, stroke: L.colors.plate, 'stroke-width': 1.2, opacity: s.opacity ?? .75 }, gg), cs = getComputedStyle(t), look = [cs.fill, cs.stroke, parseFloat(cs.strokeWidth) || 0, +cs.opacity]; t.remove();
+            const key = [m.l, m.t, pw, ph, xa, xb, ya, yb, r, ...look, L.scale, window.devicePixelRatio].join();
             if (!s.cloud || s.cloud.key !== key || s.cloud.d !== d) {
               const pts = d.map(p => [sx(p[0]), sy(p[1])]).filter(([x, y]) => !(x < m.l - 2 || x > m.l + pw + 2 || y < m.t - 2 || y > m.t + ph + 2)), e = 3 + r;
               const box = [m.l - e, m.t - e, m.l + pw + e, m.t + ph + e];
-              s.cloud = { key, d, box, grid: cells(pts), url: cloud(pts, box, r, c, L.colors.plate, 1.2, s.opacity ?? .75) }; }
-            const [x0, y0, x1, y1] = s.cloud.box;
-            el('image', { href: s.cloud.url, x: x0, y: y0, width: x1 - x0, height: y1 - y0, preserveAspectRatio: 'none', class: 'cloud' }, gg);
+              const [x0, y0, x1, y1] = box, node = el('image', { href: cloud(pts, box, r, ...look), x: x0, y: y0, width: x1 - x0, height: y1 - y0, preserveAspectRatio: 'none', class: 'cloud' }), grid = cells(pts);
+              node.near = (cx, cy) => { const q = node.ownerSVGElement.getBoundingClientRect(), k = q.width / C.W; return grid.near((cx - q.left) / k, (cy - q.top) / k, r + 1); };
+              s.cloud = { key, d, grid, node }; }
+            gg.appendChild(s.cloud.node);   // the same element each time, so the browser keeps its decoded picture
             clouds.push(s.cloud.grid);
             return; }
           d.forEach(p => { const x = sx(p[0]), y = sy(p[1]); if (x < m.l - 2 || x > m.l + pw + 2 || y < m.t - 2 || y > m.t + ph + 2) return;
