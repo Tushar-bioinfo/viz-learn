@@ -57,7 +57,7 @@
       const pts = X.map((x, i) => [x, Array.isArray(Y) ? Y[i] : Y]).filter(p => p[1] != null && !Number.isNaN(p[1]));
       if (pts.length <= HUGE) return pts;
       // worked out again, as in y: '-log10(p)', but with the same values: still the same list
-      const same = was && was.pts.length === pts.length && pts.every((p, i) => p[0] === was.pts[i][0] && p[1] === was.pts[i][1]);
+      const same = was && was.pts.length === pts.length && pts.every((p, i) => Object.is(p[0], was.pts[i][0]) && Object.is(p[1], was.pts[i][1]));
       s.was = { X, Y, pts: same ? was.pts : pts };
       return s.was.pts; }
     if (Array.isArray(Y)) return Y.map((y, i) => [i, y]);
