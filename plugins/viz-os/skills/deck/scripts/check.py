@@ -400,6 +400,8 @@ def check_deck(br, deck, out, args, report):
     except Exception as e:
         report.append((0, f"could not re-fit with animations on: {str(e).splitlines()[0]}"))
     live.close()
+    if page.evaluate("!!document.fonts && document.fonts.status !== 'loaded'"):
+        report.append((0, "a web font did not arrive: the check saw the text in a stand-in font"))
     errs = page.evaluate("VizOS.errors")
     for e in errs:
         report.append((0, "error: " + e))
@@ -440,6 +442,7 @@ def main():
     for f in [*out.glob("*.png"), out / "numbers.txt"]:
         f.unlink(missing_ok=True)
     report = []
+    os.environ.setdefault("PW_TEST_SCREENSHOT_NO_FONTS_READY", "1")   # settle() has waited for the fonts; Playwright would wait again, and fail on one that never comes
     with sync_playwright() as p:
         try:
             br = launch(p)
