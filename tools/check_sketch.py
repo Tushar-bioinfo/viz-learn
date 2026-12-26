@@ -15,7 +15,7 @@ A full run adds four tests: recall cards open a page, anchors turn with a part, 
 bytes, and a copy with no `class` beside `sketch` says so.
 Prints a line per failure and the counts; exit 0 when all pass.
 """
-import filecmp, math, re, shutil, subprocess, sys, tempfile
+import filecmp, math, os, re, shutil, subprocess, sys, tempfile
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -157,7 +157,7 @@ def tests():
 def main(names):
     OUT.mkdir(parents=True, exist_ok=True)
     paths = sorted(CASES.glob("*.yaml")) if not names else [CASES / f"{n.removesuffix('.yaml')}.yaml" for n in names]
-    with ThreadPoolExecutor(4) as pool:
+    with ThreadPoolExecutor(int(os.environ.get("VIZOS_JOBS") or 4)) as pool:
         results = list(pool.map(run, paths))
     bad = [(n, r) for n, r in results if r != "ok"]
     for n, r in bad:
