@@ -59,15 +59,19 @@ def run(path):
     html.unlink(missing_ok=True)
     log = subprocess.run([sys.executable, SKETCH, page_for(path), "-o", html], capture_output=True, text=True)
     text = log.stdout + log.stderr
-    built = " 0 errors" in text
+    built, ran, code = " 0 errors" in text, True, 0
     pos = [w for w in want if w not in ("clean", "builds") and not w.startswith("not:")]
     if html.exists() and ({"clean", "builds"} & set(want) or any(w.startswith("not:") for w in want) or any(w not in text for w in pos)):
+        nums = OUT / name / "numbers.txt"
+        nums.unlink(missing_ok=True)
         chk = subprocess.run([sys.executable, CHECK, html, "--out", OUT / name], capture_output=True, text=True)
         text += chk.stdout + chk.stderr
-        nums = OUT / name / "numbers.txt"
+        code, ran = chk.returncode, chk.returncode in (0, 1) and re.search(r"^check: \d+ warnings", chk.stdout, re.M)   # else no browser, or it broke off: it proves nothing
         text += "\n" + nums.read_text() if nums.exists() else ""
     (OUT / f"{name}.log").write_text(text)
-    checked = "\ncheck: 0 warnings" in "\n" + text
+    if not ran:
+        return name, "the browser check did not finish"
+    checked = code == 0 and "\ncheck: 0 warnings" in "\n" + text
     for w in want:
         if w == "clean" and not (" 0 errors  0 warnings" in text and checked):
             return name, "not clean"

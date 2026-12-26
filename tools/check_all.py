@@ -36,11 +36,12 @@ def last(text):
 
 def example(label, script, src, html, tag):
     """Build one example in place and check it in the browser."""
-    b = last(sh(script, src)[1])
+    built, b = sh(script, src)
+    b = last(b)
     code, log = sh(DECK / "scripts/check.py", html, "--out", ROOT / "out/check" / tag)
     (ROOT / f"out/check-{tag}.log").write_text(log, encoding="utf-8")
     c = next((ln.split(" · ")[0] for ln in log.splitlines() if ln.startswith("check:")), "check did not run")
-    return CLEAN in b and code == 0, [f"{label} | {b.rsplit('/', 1)[-1]} | {c} (exit {code})"]
+    return built == 0 and CLEAN in b and code == 0, [f"{label} | {b.rsplit('/', 1)[-1]} | {c} (exit {code})"]
 
 
 def test(tool, drop=lambda ln: ln.endswith(" | ok"), jobs=None, err=None):
@@ -78,12 +79,15 @@ def board_ui():
 
 def network():
     """The slow-host test fetches real files. Without the internet it says so and does not fail the run."""
+    from urllib.error import HTTPError
     from urllib.request import Request, urlopen
     page = (DECK / "examples/mageck-rra/deck.html").read_text(encoding="utf-8")
     hosts = [m[0] for m in (re.search(r"https://cdnjs[^\"']+katex[^\"']*\.js", page), re.search(r"https://fonts\.googleapis\.com/css2[^\"']+", page)) if m]
     try:
         for url in hosts:
             urlopen(Request(url.replace("&amp;", "&"), headers={"User-Agent": "Mozilla/5.0"}), timeout=10).close()
+    except HTTPError:   # a host that answers with an error is there: let the test show what that does to a page
+        pass
     except OSError as e:   # URLError and time-outs too
         return True, [f"network tests: not checked, no answer from the internet ({str(e)[:80]})"]
     # Playwright prints a page of tracebacks for each host that this test leaves hanging on purpose; run it alone to see them
@@ -91,8 +95,8 @@ def network():
 
 
 def verify(f):
-    r = last(sh(f.name, cwd=f.parent)[1])
-    return "ALL OK" in r, [f"{f.parent.name} verify | {r}"]
+    code, r = sh(f.name, cwd=f.parent)
+    return code == 0 and "ALL OK" in last(r), [f"{f.parent.name} verify | {last(r)}" + (f" (exit {code})" if code else "")]
 
 
 def main():
