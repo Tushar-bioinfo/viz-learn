@@ -81,6 +81,13 @@
       return false; };
     return count;
   }
+  // does any segment of a line that may touch `box` pass `test`? A long line is cut into runs, and a run whose own box lies clear is skipped whole
+  const RUN = 64;
+  function someSeg(pts, box, test) {
+    if (pts.length <= 4 * RUN) return pts.some((p, i) => i && test(pts[i - 1], p));
+    if (!pts.runs) { pts.runs = []; for (let i = 0; i < pts.length - 1; i += RUN) { const run = pts.slice(i, i + RUN + 1), xs = run.map(p => p[0]), ys = run.map(p => p[1]); pts.runs.push([low(xs), low(ys), high(xs), high(ys), run]); } }
+    return pts.runs.some(([x0, y0, x1, y1, run]) => !(x1 < box[0] || x0 > box[2] || y1 < box[1] || y0 > box[3]) && run.some((p, i) => i && test(run[i - 1], p)));
+  }
   // the same dots as the circles: a disc in the colour with a ring over its edge, the two sharing one opacity
   function cloud(pts, box, r, c, ring, sw, alpha) {
     const k = Math.min(3, Math.max(2, (window.devicePixelRatio || 1) * (L.scale || 1))), cv = document.createElement('canvas'), [x0, y0, x1, y1] = box, T = 2 * Math.PI, inner = Math.max(0, r - sw / 2);
@@ -305,10 +312,10 @@
       if (hasLegend && !vhead) placed.push([0, 0, legend.offsetWidth + 8, legH - 6]);
       const plotBox = [m.l - 4, m.t - legH - 4, m.l + pw + m.r, m.t + ph];
       labels.sort((a, b) => (b.end ? 1 : 0) - (a.end ? 1 : 0));
-      const hitSeg = (b) => segs.some(pts => pts.some((p, i) => i && segBox(pts[i - 1], p, b)));
+      const hitSeg = (b) => segs.some(pts => someSeg(pts, b, (p, q) => segBox(p, q, b)));
       const over2 = (a, b) => a[0] < b[2] && a[2] > b[0] && a[1] < b[3] && a[3] > b[1];
       const leadEnd = (ax, ay, [x0, y0, x1, y1]) => [Math.max(x0, Math.min(x1, ax)), ay < y0 ? y0 : ay > y1 ? y1 : (y0 + y1) / 2];   // where a leader meets its label
-      const cuts = (a, b, own) => segs.some(pts => pts !== own && pts.some((p, i) => i && crossSeg(a, b, pts[i - 1], p)));
+      const cuts = (a, b, own) => { const box = [Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[0], b[0]), Math.max(a[1], b[1])]; return segs.some(pts => pts !== own && someSeg(pts, box, (p, q) => crossSeg(a, b, p, q))); };
       labels.forEach(lb => {
         const text = L.plain(lb.text, scope), w = L.measure(text, 23, lb.strong ? 650 : 600) + (lb.plain ? 4 : 26), h = lb.plain ? 28 : 40, gap = lb.lead ? 26 : 12;
         let best = null, bestScore = Infinity;
