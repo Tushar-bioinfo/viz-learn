@@ -41,10 +41,17 @@ def deck():
 # opens slide i, moves its slider twice, and says what the chart is made of and whether its picture stayed
 LOOK = """async i => { const still = async () => { do { await new Promise(r => requestAnimationFrame(() => setTimeout(r, 0))); } while (VizOS.busy); };
   VizOS.go(i, -1); await still(); await still(); const n = VizOS.slides[i].r.node, pic = () => n.querySelector('.chart image.cloud'), a = pic();
-  VizOS.setControl('cut', 2); await still(); VizOS.setControl('cut', 2.5); await still(); const b = pic();
-  return { circles: n.querySelectorAll('.chart svg circle').length, picture: !!b, kept: !!a && a === b && a.isConnected, line: Math.max(0, ...[...n.querySelectorAll('.chart svg path')].map(p => p.getAttribute('d').split('L').length)) }; }"""
+  const href0 = a && a.getAttribute('href'); VizOS.setControl('cut', 2); await still(); VizOS.setControl('cut', 2.5); await still(); const b = pic();
+  return { circles: n.querySelectorAll('.chart svg circle').length, picture: !!a && !!b, kept: !!a && a === b && a.isConnected, redrawn: !!a && !!b && href0 !== b.getAttribute('href'), line: Math.max(0, ...[...n.querySelectorAll('.chart svg path')].map(p => p.getAttribute('d').split('L').length)) }; }"""
+# the shortcuts against the plain way, on random lines, clouds and boxes: does a segment touch the box, how many dots lie in it (up to 32)
+PLAIN = """() => { const { cells, someSeg, segBox } = L.chartParts, R = Math.random; let same = 0;
+  for (let t = 0; t < 2000; t++) { const n = 300 + Math.floor(R() * 900), pts = Array.from({ length: n }, (_, i) => [t % 2 ? R() * 1300 : i * 1300 / n, R() * (t % 3 ? 600 : 60)]);
+    const x = R() * 1300, y = R() * 600, b = [x, y, x + R() * 200, y + R() * 60], touch = (p, q) => segBox(p, q, b);
+    if (someSeg(pts, b, touch) === pts.some((p, i) => i > 0 && touch(pts[i - 1], p))) same++;
+    if (cells(pts)(b, 0) === Math.min(32, pts.filter(p => p[0] > b[0] && p[0] < b[2] && p[1] > b[1] && p[1] < b[3]).length)) same++; }
+  return same; }""".replace("L.chartParts", "VizOS.chartParts")
 WANT = {"Few": lambda s: not s["picture"] and s["circles"] >= 1900, "Many": lambda s: s["picture"] and s["kept"] and s["circles"] < 50, "Many by a formula": lambda s: s["picture"] and s["kept"],
-        "Many that move": lambda s: s["picture"] and not s["kept"], "All": lambda s: s["picture"] and s["kept"], "Long line": lambda s: s["line"] >= 20_000}
+        "Many that move": lambda s: s["picture"] and not s["kept"] and s["redrawn"], "All": lambda s: s["picture"] and s["kept"], "Long line": lambda s: s["line"] >= 20_000}
 
 
 def main():
@@ -71,12 +78,20 @@ def main():
             print(f"big chart tests: {e}: not checked")
             return 2
         page = br.new_page(viewport={"width": 1440, "height": 900})
+        thrown = []
+        page.on("pageerror", lambda e: thrown.append(str(e)))
         page.goto(html.as_uri())
         page.wait_for_function("window.VizOS && VizOS.ready === true", timeout=20000)
+        start = page.evaluate("VizOS.errors") + thrown
+        res.append(not start)
+        print(f"big chart: the deck starts with no error | {'ok' if not start else f'FAIL: {start[:2]}'}")
+        same, checks = page.evaluate(PLAIN), 4000
+        res.append(same == checks)
+        print(f"big chart: skipping gives the plain answer | {'ok' if same == checks else f'FAIL: {checks - same} of {checks} differ'}")
         for i, (name, want) in enumerate(WANT.items(), 1):
-            before = len(page.evaluate("VizOS.errors"))
+            page.evaluate("VizOS.errors.length = 0")   # the kit lists an error once, so a second slide's copy would not show
             got = page.evaluate(LOOK, i)
-            errors = page.evaluate("VizOS.errors")[before:]
+            errors = page.evaluate("VizOS.errors") + thrown
             ok = want(got) and not errors
             res.append(ok)
             print(f"big chart: {name} | {'ok' if ok else f'FAIL: {got} {errors[:2]}'}")

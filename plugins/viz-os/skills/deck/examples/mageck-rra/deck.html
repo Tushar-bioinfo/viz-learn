@@ -1157,7 +1157,8 @@ table.t td.cur.now { color: var(--on) !important; }
       const same = was && was.pts.length === pts.length && pts.every((p, i) => Object.is(p[0], was.pts[i][0]) && Object.is(p[1], was.pts[i][1]));
       s.was = { X, Y, pts: same ? was.pts : pts };
       return s.was.pts; }
-    if (Array.isArray(Y)) return Y.map((y, i) => [i, y]);
+    if (Array.isArray(Y)) { const was = s.was; if (was && was.X === null && was.Y === Y) return was.pts;
+      const pts = Y.map((y, i) => [i, y]); if (pts.length > HUGE) s.was = { X: null, Y, pts }; return pts; }
     return [];
   }
 
@@ -1195,6 +1196,7 @@ table.t td.cur.now { color: var(--on) !important; }
     return cv.toDataURL();
   }
 
+  L.chartParts = { cells, someSeg, segBox };   // for a test of the two shortcuts against the plain way
   L.chart = function (host, spec, scopeOf, opts = {}) {
     const id = 'c' + (++uid);
     const C = { host, spec, steps: 0, k: 0 };
@@ -1388,7 +1390,7 @@ table.t td.cur.now { color: var(--on) !important; }
             const t = el('circle', { r, fill: c, stroke: L.colors.plate, 'stroke-width': 1.2, opacity: s.opacity ?? .75 }, gg), cs = getComputedStyle(t), look = [cs.fill, cs.stroke, parseFloat(cs.strokeWidth) || 0, +cs.opacity]; t.remove();
             const key = [m.l, m.t, pw, ph, xa, xb, ya, yb, r, ...look, L.scale, window.devicePixelRatio].join();
             if (!s.cloud || s.cloud.key !== key || s.cloud.d !== d) {
-              const pts = d.map(p => [sx(p[0]), sy(p[1])]).filter(([x, y]) => !(x < m.l - 2 || x > m.l + pw + 2 || y < m.t - 2 || y > m.t + ph + 2)), e = 3 + r;
+              const pts = d.map(p => [sx(p[0]), sy(p[1])]).filter(([x, y]) => !(x < m.l - 2 || x > m.l + pw + 2 || y < m.t - 2 || y > m.t + ph + 2)), e = 3 + r + look[2] / 2;
               const box = [m.l - e, m.t - e, m.l + pw + e, m.t + ph + e];
               const [x0, y0, x1, y1] = box, node = el('image', { href: cloud(pts, box, r, ...look), x: x0, y: y0, width: x1 - x0, height: y1 - y0, preserveAspectRatio: 'none', class: 'cloud' }), grid = cells(pts);
               node.near = (cx, cy) => { const q = node.ownerSVGElement.getBoundingClientRect(), k = q.width / C.W; return grid.near((cx - q.left) / k, (cy - q.top) / k, r + 1); };
