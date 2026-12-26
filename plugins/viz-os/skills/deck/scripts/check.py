@@ -98,21 +98,21 @@ STILL = """async ([frames, moving]) => {
   window.__still && window.__still();
   const t0 = performance.now(); let good = 0, was = '', drawn = !window.__frame;
   while (good < frames || !drawn) {
-    if (performance.now() - t0 > (window.__late ? 500 : 6000)) { window.__late = true; return false; }   // one full wait for a font that never comes, not one per step
+    if (performance.now() - t0 > 6000) { const V = window.VizOS; if (V && V.busy === 0 && document.fonts.status !== 'loaded') window.__noFont = true; return false; }   // a font that never comes is waited for once, not at every step
     if (good >= frames) { await window.__frame(); drawn = true; good = 1; }   // the browser's own frame: scroll events and observers run there, and may ask for more
     if (!await frame()) { good = 0; continue; }
     const V = window.VizOS, n = V && V.slides[V.i] && V.slides[V.i].r.node, r = n && n.getBoundingClientRect(), at = r ? [r.x, r.y, r.width, r.height, V.slides[V.i].zoom].join() : '';
-    const ok = V && V.busy === 0 && (!document.fonts || document.fonts.status === 'loaded') && (!n || [...n.querySelectorAll('img')].every(m => m.complete))
+    const ok = V && V.busy === 0 && (!document.fonts || window.__noFont || document.fonts.status === 'loaded') && (!n || [...n.querySelectorAll('img')].every(m => m.complete))
       && (moving || at === was && !document.getAnimations().some(a => a.playState === 'running' && a.effect && a.effect.getComputedTiming().endTime !== Infinity));
     was = at; good = ok ? good + 1 : 0;
   }
-  window.__late = false; return true; }"""
+  return true; }"""
 
 
 def settle(page, frames=FRAMES, moving=False):
     """Wait until the deck has finished laying out the current slide (labels, fit, redraw).
     A font that finishes loading (KaTeX loads its fonts per glyph style) starts a fresh layout, so the wait asks for
-    several still frames in a row. It gives up after 6 s (then 0.5 s, until the page is still again) and the check goes on. moving=True: do not wait for animations to end (the viewer's pass)."""
+    several still frames in a row. It gives up after 6 s and the check goes on, from then on without waiting for a font that has not come. moving=True: do not wait for animations to end (the viewer's pass)."""
     page.evaluate(STILL, [frames, moving])
 
 
