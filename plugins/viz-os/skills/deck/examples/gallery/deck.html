@@ -1390,7 +1390,7 @@ table.t td.cur.now { color: var(--on) !important; }
             const t = el('circle', { r, fill: c, stroke: L.colors.plate, 'stroke-width': 1.2, opacity: s.opacity ?? .75 }, gg), cs = getComputedStyle(t), look = [cs.fill, cs.stroke, parseFloat(cs.strokeWidth) || 0, +cs.opacity]; t.remove();
             const key = [m.l, m.t, pw, ph, xa, xb, ya, yb, r, ...look, L.scale, window.devicePixelRatio].join();
             if (!s.cloud || s.cloud.key !== key || s.cloud.d !== d) {
-              const pts = d.map(p => [sx(p[0]), sy(p[1])]).filter(([x, y]) => !(x < m.l - 2 || x > m.l + pw + 2 || y < m.t - 2 || y > m.t + ph + 2)), e = 3 + r + look[2] / 2;
+              const pts = d.map(p => [sx(p[0]), sy(p[1])]).filter(([x, y]) => !(x < m.l - 2 || x > m.l + pw + 2 || y < m.t - 2 || y > m.t + ph + 2)), e = Math.ceil(2 * (3 + r + look[2] / 2)) / 2;   // whole pixels of the picture, so it is not blurred
               const box = [m.l - e, m.t - e, m.l + pw + e, m.t + ph + e];
               const [x0, y0, x1, y1] = box, node = el('image', { href: cloud(pts, box, r, ...look), x: x0, y: y0, width: x1 - x0, height: y1 - y0, preserveAspectRatio: 'none', class: 'cloud' }), grid = cells(pts);
               node.near = (cx, cy) => { const q = node.ownerSVGElement.getBoundingClientRect(), k = q.width / C.W; return grid.near((cx - q.left) / k, (cy - q.top) / k, r + 1); };
