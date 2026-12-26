@@ -150,9 +150,10 @@
       L.fill(sl.r.node, sl.ctx.scope);
       sl.r.show && sl.r.show(sl.k);
       const r = sl.r.sheet.getBoundingClientRect();
-      if (!sl.S || Math.abs(sl.S.h - r.height * mmPerPx) > .3 || Math.abs(sl.S.w - r.width * mmPerPx) > .3) { sl.S = paintBase(sl); drawLink(sl); }
+      const fresh = !sl.S || Math.abs(sl.S.h - r.height * mmPerPx) > .3 || Math.abs(sl.S.w - r.width * mmPerPx) > .3;
+      if (fresh) { sl.S = paintBase(sl); drawLink(sl); }
       paintFigures(sl, sl.S);
-      sl.drawn = true; sl.at = lay(sl);
+      sl.drawn = true; if (fresh) sl.at = lay(sl);   // a redraw on the old base may have moved its tag: the next late font repaints it
     } catch (e) { sl.failed = e.message; L.err(`sheet ${sl.ctx.index + 1}`, 'drawing failed: ' + e.message); console.error(e); }
     finally { sl.drawing = false; L.busy--; }
   }
