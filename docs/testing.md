@@ -22,7 +22,7 @@ It also runs `tools/check_board_ui.py` (acts like a learner on the built lessons
 Anything else is a regression. A check exit of 2 means it could not run: report "not checked", never "passed". Each check takes about 20–30 s.
 After a visual change, open `out/check/<example>/desktop.png` (the contact sheet) and the per-slide `desktop-NN.png` shots. Rebuilt `deck.html` files in `examples/` are tracked: commit them with the kit change that produced them. `lesson.html` and `page.html` are not tracked.
 
-After a change to how a page starts, or to how it loads KaTeX or the fonts (`build.py`, `slides.js`, the boot of `deck.js`, `lesson.js` or `page.js`), also run `python3 tools/check_network.py`. It opens a lesson, a deck and a sketch page with those hosts silent, refusing and late. Passing: `network tests: 9/9 ok`.
+After a change to how a page starts, or to how it loads KaTeX or the fonts (`build.py`, `slides.js`, the boot of `deck.js`, `lesson.js` or `page.js`), also run `python3 tools/check_network.py`. It opens a lesson, a deck and a sketch page with those hosts silent, refusing and late, and tests how waiting formulas read. Passing: `network tests: 24/24 ok`.
 
 ## 1c. The deck seam stays byte-identical (after any change to `deck/` or `class/` scripts or kit)
 The class and sketch skills reach the deck through `build()`'s `ext` argument. With no `ext`, a deck must build exactly as before, and a lesson must too when only sketch changed. Build each deck and class example with a base commit's code and with the changed code; `cmp` must print nothing:

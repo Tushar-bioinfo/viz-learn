@@ -43,7 +43,7 @@
        if (!m) return /^\|[^|]*\|$/.test(s); let d = 0; for (let k = m[0].length - 1; k < s.length; k++) { if (s[k] === '(') d++; else if (s[k] === ')' && !--d) return k === s.length - 1; } return false; };
     const one = s => /^(?:[\d.]+|\p{L}[\p{M}₀-₉ᵢⱼₖₙ⁰-⁹²³¹ⁿᵀ′]*)$/u.test(s) || closed(s);
     const whole = s => /^[\p{L}\p{M}\p{N}.₋⁻ᵀ′%]*$/u.test(s) || closed(s) ? s : `(${s})`;
-    const script = (s, map, mark) => { s = s.trim(); return s === '*' || /^[ᵀ′]+$/.test(s) && mark === '^' ? s : [...s].every(c => map[c]) ? [...s].map(c => map[c]).join('') : mark + (/^[\p{L}\p{N}]+$/u.test(s) ? s : `(${s})`); };
+    const script = (s, map, mark) => { s = s.trim(); return s === '*' || /^[ᵀ′]+$/.test(s) && mark === '^' ? s : [...s].every(c => map[c]) ? [...s].map(c => map[c]).join('') : mark + (/^[\p{L}\d]+$/u.test(s) ? s : `(${s})`); };
     const FRAC = /^[dtc]?frac$/, wordAt = () => (/^\\([A-Za-z]*)/.exec(t.slice(i)) || [])[1] || '';
     const command = () => { const m = /^\\([A-Za-z]+\*?|[\s\S]?)/.exec(t.slice(i)), w = m[1].replace(/(.)\*$/, '$1'); i += m[0].length;
       if (FRAC.test(w)) { const a = arg().trim(), b = arg().trim(); return `${whole(a)}/${/\(/.test(b) ? closed(b, false) ? b : `(${b})` : one(b) ? b : `(${b})`}`; }
@@ -65,13 +65,13 @@
     // what stands side by side in TeX is told apart by its layout; on one line it needs a sign or a space: a fraction then a factor, a script then a letter
     const run = stop => { let out = '', after = '', group = -1, word = false;   // word: the last piece was a word or a function's name, which no sign may follow
       const add = g => { if (!g) return; if (after === 'f' && /^[\p{L}\p{N}(√[]/u.test(g)) out = out.replace(/\s+$/, '') + (/^[ΣΠ∫]/.test(g) ? ' ' : ' · '); else if (after === 's' && /^[\p{L}\p{N}√]/u.test(g)) out += ' '; if (g.trim()) { after = ''; word = false; } out += g; };
-      const apart = () => { const o = out.replace(/\s+$/, ''); if (word || !/[\p{L}\p{M}\p{N})₀-₉⁰-⁹²³¹ⁿ]$/u.test(o)) return; out = o + (/[ΣΠ∫](?:[_^]\([^)]*\)|[₀-₉ᵢⱼₖₙ⁰-⁹²³¹ⁿ])*$/u.test(o) ? ' ' : ' · '); };
+      const apart = () => { const o = out.replace(/\s+$/, ''); if (word) { if (/\S$/.test(out)) out += ' '; return; } if (!/[\p{L}\p{M}\p{N})₀-₉⁰-⁹²³¹ⁿ]$/u.test(o)) return; out = o + (/[ΣΠ∫](?:[_^]\([^)]*\)|[₀-₉ᵢⱼₖₙ⁰-⁹²³¹ⁿ])*$/u.test(o) ? ' ' : ' · '); };
       const put = g => { const frac = /\/[^\s)]*$/.test(g); if (frac && t[i] !== '^') apart(); const n = out.length; add(g); group = Math.max(n, out.length - g.length); if (frac) after = 'f'; };
       while (i < t.length) { const c = t[i];
         if (c === '}') { i++; if (stop === '}') return out; continue; }
         if (c === '{') { i++; put(run('}')); continue; }
         if (c === '^' || c === '_') { i++; out = out.replace(/\s+$/, ''); const g = group >= 0 ? out.slice(group) : '';
-          if (c === '^' && g && (!one(g) || /[⁰-⁹²³¹ⁿᵀ′]$/.test(g))) out = `${out.slice(0, group)}(${g})`;
+          if (c === '^' && g && (!(g.includes('(') ? closed(g, false) : one(g)) || /[⁰-⁹²³¹ⁿᵀ′]$/.test(g))) out = `${out.slice(0, group)}(${g})`;
           const x = script(arg(), c === '^' ? SUPC : SUBC, c); out += x; after = /^[\^_][^(]/.test(x) ? 's' : ''; group = -1; continue; }
         if (c === '&') { i++; after = ''; group = -1; word = true; out = out.replace(/\s+$/, '') + (stop === 'end' ? '  ' : ' '); continue; }
         if (c === '~' || /\s/.test(c)) { i++; if (!/\s$/.test(out)) out += ' '; continue; }

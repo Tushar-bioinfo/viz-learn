@@ -22,6 +22,11 @@ WEB, KATEX = re.compile("^https?://"), re.compile("^https?://.*KaTeX")
 READY = "window.VizOS && VizOS.ready === true"
 WAITING = "[...document.querySelectorAll('.tex-fallback')].map(e => e.textContent)"
 RAW = re.compile(r"\\|htmlClass|mkern|begin\{|dfrac")
+# formulas as the kit and authors write them, and the plain text they must give while KaTeX is out
+PLAIN = [(r"{\dfrac{a}{b}}^{2}", "(a/b)²"), (r"{e^{n}}^{2}", "(eⁿ)²"), (r"\frac{1}{n(n-1)}", "1/(n(n-1))"), (r"{n(n-1)}^{2}", "(n(n-1))²"), (r"\frac{1}{n}\sum_{i} x_{i}", "1/n Σᵢ xᵢ"),
+         (r"\max_i\frac{a}{b}", "maxᵢ a/b"), (r"\text{mean}\frac{a}{b}", "mean a/b"), (r"\log_{10}\frac{a}{b}", "log₁₀(a/b)"), (r"\dfrac{a}{b}\,\dfrac{c}{d}", "a/b · c/d"), (r"2\frac{1}{3}", "2 · 1/3"),
+         (r"\dfrac{x_{1}-\mu}{\dfrac{s}{\sqrt{n}}}", "(x₁-μ)/(s/√(n))"), (r"\left[\begin{array}{rr}\frac{1}{2} & 3 \\ -4 & 5 \end{array}\right]", "[1/2  3; -4  5]"),
+         (r"2^{\text{intercept}}\mu^{\text{slope}}", "2^intercept μ^slope"), (r"e^{x^2}", "e^(x²)"), (r"\sqrt[3", "³√()")]
 MOVE = """() => { const V = VizOS; const i = V.slides.findIndex(s => (s.s.controls || []).length); V.go(Math.max(i, 1), -1);
   V.slides.forEach(sl => (sl.s.controls || []).forEach(c => { if (sl.ctx.ctl[c.name]) sl.ctx.ctl[c.name](c.max); })); }"""
 STATE = "JSON.stringify([VizOS.i, VizOS.slides.map(s => [s.k, (s.s.controls || []).map(c => s.ctx.scope[c.name]), (s.r.stages || []).map(S => S.i)])])"
@@ -94,6 +99,13 @@ def main():
                 res.append(not why)
                 print(f"network {page}: {name} | {'ok' if not why else 'FAIL: ' + why}", flush=True)
                 ctx.close()
+        pg = br.new_page()
+        pg.goto((SKILLS / PAGES["deck"]).as_uri(), wait_until="commit")
+        pg.wait_for_function(READY, timeout=20000)
+        got = pg.evaluate("list => list.map(t => { try { return VizOS.texRead(t); } catch (e) { return 'threw ' + e.message; } })", [t for t, _ in PLAIN])
+        for (tex, want), g in zip(PLAIN, got):
+            res.append(g == want)
+            print(f"network formula {tex} | {'ok' if g == want else f'FAIL: {g} (want {want})'}")
         br.close()
     print(f"network tests: {sum(res)}/{len(res)} ok")
     return 0 if all(res) else 1
