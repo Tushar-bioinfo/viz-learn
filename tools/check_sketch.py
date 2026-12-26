@@ -16,6 +16,7 @@ bytes, and a copy with no `class` beside `sketch` says so.
 Prints a line per failure and the counts; exit 0 when all pass.
 """
 import filecmp, math, re, shutil, subprocess, sys, tempfile
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -23,10 +24,10 @@ sys.path.insert(0, str(ROOT / "plugins/viz-os/skills/deck/scripts"))
 import build as B
 import check as _vizos_check
 import yaml
-import warm
 CASES = ROOT / "tools" / "sketch-cases"
 PLUGIN = ROOT / "plugins/viz-os"
 SKETCH = PLUGIN / "skills/sketch/scripts/sketch.py"
+CHECK = PLUGIN / "skills/deck/scripts/check.py"
 OUT = ROOT / "out" / "sketch-cases"
 
 
@@ -56,11 +57,13 @@ def run(path):
         return name, "no `# expect:` lines"
     html = OUT / f"{name}.html"
     html.unlink(missing_ok=True)
-    text = warm.build(page_for(path), html)
+    log = subprocess.run([sys.executable, SKETCH, page_for(path), "-o", html], capture_output=True, text=True)
+    text = log.stdout + log.stderr
     built = " 0 errors" in text
     pos = [w for w in want if w not in ("clean", "builds") and not w.startswith("not:")]
     if html.exists() and ({"clean", "builds"} & set(want) or any(w.startswith("not:") for w in want) or any(w not in text for w in pos)):
-        text += warm.check(html, OUT / name)
+        chk = subprocess.run([sys.executable, CHECK, html, "--out", OUT / name], capture_output=True, text=True)
+        text += chk.stdout + chk.stderr
         nums = OUT / name / "numbers.txt"
         text += "\n" + nums.read_text() if nums.exists() else ""
     (OUT / f"{name}.log").write_text(text)
@@ -154,8 +157,8 @@ def tests():
 def main(names):
     OUT.mkdir(parents=True, exist_ok=True)
     paths = sorted(CASES.glob("*.yaml")) if not names else [CASES / f"{n.removesuffix('.yaml')}.yaml" for n in names]
-    with warm.Pool(SKETCH) as pool:
-        results = pool.map(run, paths)
+    with ThreadPoolExecutor(4) as pool:
+        results = list(pool.map(run, paths))
     bad = [(n, r) for n, r in results if r != "ok"]
     for n, r in bad:
         print(f"sketch case {n} | {r}")

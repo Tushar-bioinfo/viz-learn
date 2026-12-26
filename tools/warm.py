@@ -2,12 +2,13 @@
 
 A test runner with hundreds of cases used to start two Python processes and one browser per case. `Pool` keeps a few worker
 processes instead: each loads the scripts once and keeps one browser open. Every check still gets its own browser context
-(own storage and cache), so no case sees another. Used by check_class.py and check_sketch.py; it is not a command.
+(own storage and cache), so no case sees another. Used by check_class.py; it is not a command.
 
     with Pool("plugins/viz-os/skills/class/scripts/lesson.py") as pool:
         results = pool.map(fn, items)      # fn(item) runs in a worker and may call build() and check() below
 
-$VIZOS_JOBS sets the number of workers (default 4, fewer on a machine with fewer cores).
+$VIZOS_JOBS sets the number of workers. The default 3 needs as much memory as the old four throw-away browsers did; 4 is
+faster and takes about 0.8 GB more at its peak.
 """
 import contextlib, importlib.util, io, os, sys, traceback
 from concurrent.futures import ProcessPoolExecutor
@@ -19,7 +20,7 @@ W = {}   # this worker's loaded scripts, Playwright and browser
 
 
 def jobs():
-    return max(1, int(os.environ.get("VIZOS_JOBS") or min(4, os.cpu_count() or 4)))
+    return max(1, int(os.environ.get("VIZOS_JOBS") or min(3, os.cpu_count() or 3)))
 
 
 def load(path):
